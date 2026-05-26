@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sdd.dev/schemas/verdict-v1.json",
+  "title": "SDD verdict file (latest.json)",
+  "type": "object",
+  "required": ["feature_id", "spec_hash", "run_id", "summary", "per_assertion"],
+  "additionalProperties": true,
+  "properties": {
+    "feature_id":  { "type": "string", "pattern": "^[0-9]{3}-[a-z0-9-]+$" },
+    "spec_hash":   { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "run_id":      { "type": "string" },
+    "started_at":  { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "summary": {
+      "type": "object",
+      "required": ["overall", "total_evals", "passed", "failed"],
+      "properties": {
+        "overall":     { "enum": ["PASS", "FLAG-ONLY", "FAIL"] },
+        "total_evals": { "type": "integer", "minimum": 0 },
+        "passed":      { "type": "integer", "minimum": 0 },
+        "flagged":     { "type": "integer", "minimum": 0 },
+        "failed":      { "type": "integer", "minimum": 0 },
+        "skipped":     { "type": "integer", "minimum": 0 }
+      }
+    },
+    "per_assertion": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "verdict", "evals"],
+        "properties": {
+          "id":        { "type": "string", "pattern": "^A[0-9]+$" },
+          "statement": { "type": "string" },
+          "verdict":   { "enum": ["PASS", "FLAG", "FAIL", "SKIPPED"] },
+          "evals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["tier", "runner", "verdict"],
+              "properties": {
+                "tier":             { "enum": ["unit", "contract", "journey", "ux", "semantic", "regression"] },
+                "runner":           { "type": "string" },
+                "file":             { "type": "string" },
+                "rubric":           { "type": "string" },
+                "gate":             { "enum": ["required", "flag", "advisory"] },
+                "verdict":          { "enum": ["PASS", "FLAG", "FAIL", "SKIPPED"] },
+                "duration_ms":      { "type": "integer", "minimum": 0 },
+                "evidence_present": { "type": "array", "items": { "type": "string" } },
+                "log_path":         { "type": "string" },
+                "judge_model":      { "type": "string" },
+                "judge_rationale":  { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "anti_collusion": {
+      "type": "object",
+      "properties": {
+        "builder_model":    { "type": "string" },
+        "judge_model":      { "type": "string" },
+        "different_models": { "type": "boolean" }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "properties": {
+        "tokens_input":       { "type": "integer", "minimum": 0 },
+        "tokens_output":      { "type": "integer", "minimum": 0 },
+        "wall_clock_seconds": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

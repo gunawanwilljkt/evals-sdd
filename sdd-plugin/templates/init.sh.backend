@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# SDD init script — backend service template.
+
+set -euo pipefail
+
+echo "[init.sh] verifying dependencies..."
+if [[ -f requirements.txt && ! -d .venv ]]; then
+  python -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+fi
+
+if [[ -f package.json && ! -d node_modules ]]; then
+  npm install --no-audit --no-fund
+fi
+
+echo "[init.sh] checking service is up..."
+HEALTH_URL="${SDD_HEALTH_URL:-http://localhost:8000/healthz}"
+if ! curl -fsS "$HEALTH_URL" > /dev/null 2>&1; then
+  # Try common dev-server commands
+  if [[ -f manage.py ]]; then
+    .venv/bin/python manage.py runserver &>/dev/null &
+  elif [[ -f package.json ]]; then
+    npm run dev &>/dev/null &
+  fi
+  for i in {1..30}; do
+    sleep 1
+    curl -fsS "$HEALTH_URL" > /dev/null 2>&1 && break
+  done
+  curl -fsS "$HEALTH_URL" > /dev/null 2>&1 || {
+    echo "[init.sh] FAIL: service did not respond at $HEALTH_URL"
+    exit 1
+  }
+fi
+
+echo "[init.sh] running smoke..."
+if [[ -f tests/smoke.py ]]; then
+  .venv/bin/python -m pytest tests/smoke.py --timeout=30 || exit 1
+elif [[ -f tests/smoke.test.ts ]]; then
+  npx vitest run tests/smoke.test.ts || exit 1
+else
+  echo "[init.sh] WARN: no tests/smoke; replace this block"
+fi
+
+echo "[init.sh] OK"
+exit 0

@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDD — Spec-Driven Development for Claude Code</title>
+<meta name="description" content="An eval-first framework for building full-stack and mobile software with Claude Code. Autonomous session handoff, bounded-autonomy factory mode, structural anti-collusion.">
+<meta property="og:title" content="SDD — Spec-Driven Development for Claude Code">
+<meta property="og:description" content="Eval-first. Context-rot resilient. Bounded autonomy. The framework Claude Code was missing.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gunawanwilljkt.github.io/evals-sdd/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230a0e14'/><circle cx='16' cy='16' r='5' fill='%235eead4'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --bg-elevated: #0f1420;
+    --bg-code: #0d1219;
+    --surface: #141a26;
+    --surface-2: #1a2030;
+    --border: #1f2738;
+    --border-strong: #2f3950;
+    --text: #e8ebf2;
+    --text-dim: #9aa3b3;
+    --text-dimmer: #6b7385;
+    --accent: #5eead4;
+    --accent-warm: #fbbf24;
+    --accent-violet: #818cf8;
+    --danger: #fb7185;
+    --good: #4ade80;
+    --max-w: 1180px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  ::selection { background: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--text); }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 100% 60% at 50% 0%, #000 0%, transparent 80%);
+    -webkit-mask-image: radial-gradient(ellipse 100% 60% at 50% 0%, #000 0%, transparent 80%);
+    opacity: 0.4;
+    z-index: -1;
+    pointer-events: none;
+  }
+
+  .container { max-width: var(--max-w); margin: 0 auto; padding: 0 32px; }
+
+  /* ─────────── Nav ─────────── */
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: color-mix(in oklab, var(--bg) 90%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  }
+  nav .inner {
+    max-width: var(--max-w);
+    margin: 0 auto;
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  nav .brand {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--text);
+    text-decoration: none;
+    letter-spacing: 0.02em;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  nav .brand .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+  }
+  nav .links {
+    display: flex; align-items: center; gap: 28px;
+    font-size: 14px;
+  }
+  nav .links a {
+    color: var(--text-dim);
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  nav .links a:hover { color: var(--text); }
+  nav .links .github {
+    color: var(--text);
+    padding: 8px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.15s;
+  }
+  nav .links .github:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ─────────── Hero ─────────── */
+  .hero {
+    padding: 96px 0 120px;
+    position: relative;
+  }
+  .hero .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .hero .eyebrow .pulse {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 var(--accent);
+    animation: pulse 2.4s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 60%, transparent); }
+    70% { box-shadow: 0 0 0 12px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .hero h1 {
+    font-size: clamp(48px, 7vw, 88px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.02;
+    margin-bottom: 28px;
+    max-width: 920px;
+  }
+  .hero h1 .gradient {
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-violet) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero .tagline {
+    font-size: clamp(18px, 1.8vw, 22px);
+    color: var(--text-dim);
+    max-width: 720px;
+    font-weight: 400;
+    margin-bottom: 48px;
+  }
+  .hero .ctas {
+    display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 56px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 22px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: all 0.15s;
+    border: 1px solid transparent;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: #0a0e14;
+  }
+  .btn-primary:hover {
+    background: color-mix(in oklab, var(--accent) 90%, white);
+    transform: translateY(-1px);
+  }
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border-color: var(--border-strong);
+  }
+  .btn-secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn .arrow { transition: transform 0.15s; }
+  .btn:hover .arrow { transform: translateX(3px); }
+
+  /* Quick install code */
+  .quick-install {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 18px;
+    background: var(--bg-code);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .quick-install .prompt { color: var(--accent); }
+  .quick-install .cmd { color: var(--text); }
+  .quick-install button {
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    color: var(--text-dim);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    margin-left: 8px;
+    transition: all 0.15s;
+  }
+  .quick-install button:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* Hero accent visual — phase ribbon */
+  .hero-ribbon {
+    margin-top: 80px;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px;
+    max-width: 900px;
+  }
+  .hero-ribbon .phase {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: var(--surface);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dim);
+    position: relative;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  .hero-ribbon .phase:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .hero-ribbon .phase.terminal { border-color: var(--accent); color: var(--accent); }
+  .hero-ribbon .phase .num {
+    display: block;
+    color: var(--text-dimmer);
+    font-size: 10px;
+    margin-bottom: 4px;
+    letter-spacing: 0.1em;
+  }
+  .hero-ribbon .phase.terminal .num { color: color-mix(in oklab, var(--accent) 70%, transparent); }
+
+  /* ─────────── Section base ─────────── */
+  section { padding: 96px 0; position: relative; }
+  section .section-eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  section h2 {
+    font-size: clamp(32px, 4vw, 48px);
+    font-weight: 600;
+    letter-spacing: -0.018em;
+    line-height: 1.15;
+    margin-bottom: 20px;
+    max-width: 820px;
+  }
+  section .section-lede {
+    font-size: 19px;
+    color: var(--text-dim);
+    max-width: 720px;
+    margin-bottom: 56px;
+    font-weight: 300;
+  }
+
+  /* ─────────── Problem section ─────────── */
+  .problem-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+  }
+  .problem-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px;
+    transition: all 0.2s;
+  }
+  .problem-card:hover { border-color: var(--border-strong); }
+  .problem-card h3 {
+    font-size: 19px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    color: var(--danger);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .problem-card h3::before {
+    content: '✕';
+    width: 28px; height: 28px;
+    background: color-mix(in oklab, var(--danger) 15%, transparent);
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+  .problem-card p {
+    color: var(--text-dim);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  /* ─────────── Three properties ─────────── */
+  .props-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+  .prop-card {
+    background: linear-gradient(180deg, var(--surface) 0%, var(--surface-2) 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 32px 28px;
+    position: relative;
+    overflow: hidden;
+  }
+  .prop-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.5;
+  }
+  .prop-card .icon {
+    width: 44px; height: 44px;
+    background: color-mix(in oklab, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 30%, transparent);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 20px;
+    color: var(--accent);
+  }
+  .prop-card h3 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    color: var(--text);
+  }
+  .prop-card p {
+    color: var(--text-dim);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .prop-card .footnote {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dimmer);
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  /* ─────────── Lifecycle visual ─────────── */
+  .lifecycle-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 40px;
+  }
+  .lifecycle-wrap .label-strip {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dimmer);
+    margin-bottom: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  /* ─────────── Code block side-by-side ─────────── */
+  .feature-yaml {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 32px;
+    align-items: start;
+  }
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.7;
+    overflow-x: auto;
+    color: var(--text);
+  }
+  pre .k { color: #c084fc; font-weight: 500; }
+  pre .s { color: #5eead4; }
+  pre .c { color: var(--text-dimmer); font-style: italic; }
+  pre .n { color: #fbbf24; }
+  pre .v { color: #818cf8; }
+  pre .p { color: var(--text-dim); }
+  pre .g { color: #4ade80; }
+  code.inline {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.9em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 4px;
+    color: var(--accent);
+    border: 1px solid var(--border);
+  }
+
+  .annotation { display: flex; flex-direction: column; gap: 18px; }
+  .annotation .item {
+    padding: 16px 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    border-left: 3px solid var(--accent);
+  }
+  .annotation .item h4 {
+    font-size: 14px;
+    color: var(--accent);
+    margin-bottom: 6px;
+    font-weight: 600;
+    font-family: 'JetBrains Mono', monospace;
+    letter-spacing: 0.04em;
+  }
+  .annotation .item p {
+    font-size: 14px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+
+  /* ─────────── Example showcase ─────────── */
+  .examples {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  .example-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s;
+  }
+  .example-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .example-card .tag {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--accent-warm);
+    border: 1px solid var(--accent-warm);
+    padding: 3px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+  .example-card h3 {
+    font-size: 24px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: var(--text);
+  }
+  .example-card .scenario {
+    font-size: 14px;
+    color: var(--text-dim);
+    margin-bottom: 24px;
+    line-height: 1.55;
+  }
+  .example-card .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .example-card .stat {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    text-align: center;
+  }
+  .example-card .stat .v {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .example-card .stat .l {
+    font-size: 11px;
+    color: var(--text-dimmer);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .example-card .surfaces {
+    display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px;
+  }
+  .example-card .surfaces span {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dim);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+  }
+  .example-card .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .example-card .link:hover { gap: 10px; }
+
+  /* ─────────── Install / get started ─────────── */
+  .install-section {
+    background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+    border-top: 1px solid var(--border);
+  }
+  .install-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 48px;
+    align-items: center;
+  }
+  .install-grid .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .install-grid .step {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .install-grid .step .num {
+    flex-shrink: 0;
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--accent) 12%, transparent);
+    border: 1px solid color-mix(in oklab, var(--accent) 40%, transparent);
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .install-grid .step .body { padding-top: 4px; }
+  .install-grid .step h4 {
+    font-size: 16px;
+    margin-bottom: 4px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .install-grid .step p {
+    font-size: 14px;
+    color: var(--text-dim);
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  /* Terminal mockup */
+  .terminal {
+    background: #050810;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    box-shadow: 0 20px 60px -20px rgba(0,0,0,0.5);
+  }
+  .terminal .chrome {
+    background: #0d1219;
+    padding: 12px 16px;
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+  }
+  .terminal .chrome .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+  }
+  .terminal .chrome .r { background: #fb7185; }
+  .terminal .chrome .y { background: #fbbf24; }
+  .terminal .chrome .g { background: #4ade80; }
+  .terminal .chrome .title {
+    margin-left: auto;
+    color: var(--text-dimmer);
+    font-size: 11px;
+  }
+  .terminal .body { padding: 18px 22px; color: var(--text); }
+  .terminal .prompt { color: var(--accent); }
+  .terminal .user-input { color: var(--text); }
+  .terminal .out { color: var(--text-dim); }
+  .terminal .ok { color: var(--good); }
+  .terminal .json { color: var(--accent-warm); }
+
+  /* ─────────── Stats strip ─────────── */
+  .stats-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .stats-strip .stat {
+    padding: 28px 24px;
+    border-right: 1px solid var(--border);
+    text-align: center;
+  }
+  .stats-strip .stat:last-child { border-right: none; }
+  .stats-strip .stat .num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+    margin-bottom: 8px;
+  }
+  .stats-strip .stat .label {
+    font-size: 12px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  /* ─────────── Footer ─────────── */
+  footer {
+    padding: 64px 0 48px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+  footer .inner {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+    gap: 48px;
+    margin-bottom: 48px;
+  }
+  footer .brand-col h4 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px;
+    color: var(--text);
+    margin-bottom: 12px;
+    letter-spacing: 0.02em;
+  }
+  footer .brand-col p {
+    font-size: 14px;
+    color: var(--text-dim);
+    line-height: 1.6;
+    max-width: 320px;
+  }
+  footer .col h5 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dimmer);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 16px;
+    font-weight: 600;
+  }
+  footer .col a {
+    display: block;
+    color: var(--text-dim);
+    text-decoration: none;
+    font-size: 14px;
+    padding: 4px 0;
+    transition: color 0.15s;
+  }
+  footer .col a:hover { color: var(--accent); }
+  footer .bottom {
+    padding-top: 32px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dimmer);
+    letter-spacing: 0.02em;
+  }
+
+  /* SVG default styling */
+  svg .stroke { stroke: var(--border-strong); stroke-width: 1.5; fill: none; }
+  svg .stroke-accent { stroke: var(--accent); stroke-width: 2; fill: none; }
+  svg .stroke-accent-2 { stroke: var(--accent-warm); stroke-width: 2; fill: none; }
+  svg .fill-surface { fill: var(--surface); }
+  svg text { fill: var(--text); font-family: 'Inter', sans-serif; font-size: 14px; }
+  svg text.label { font-family: 'JetBrains Mono', monospace; font-size: 12px; fill: var(--text-dim); }
+  svg text.label-accent { fill: var(--accent); }
+  svg text.title { font-size: 16px; font-weight: 600; fill: var(--text); }
+
+  /* ─────────── Responsive ─────────── */
+  @media (max-width: 900px) {
+    .container { padding: 0 20px; }
+    nav .inner { padding: 14px 20px; }
+    nav .links { gap: 16px; font-size: 13px; }
+    nav .links a:not(.github) { display: none; }
+    .hero { padding: 64px 0 80px; }
+    .hero-ribbon { grid-template-columns: repeat(3, 1fr); }
+    .problem-grid, .props-grid, .examples { grid-template-columns: 1fr; }
+    .feature-yaml { grid-template-columns: 1fr; }
+    .install-grid { grid-template-columns: 1fr; }
+    .stats-strip { grid-template-columns: repeat(2, 1fr); }
+    .stats-strip .stat:nth-child(2) { border-right: none; }
+    .stats-strip .stat:nth-child(1), .stats-strip .stat:nth-child(2) { border-bottom: 1px solid var(--border); }
+    footer .inner { grid-template-columns: 1fr 1fr; gap: 32px; }
+    footer .brand-col { grid-column: 1 / -1; }
+    section { padding: 64px 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════ Nav ════════════════════════ -->
+<nav>
+  <div class="inner">
+    <a href="#" class="brand"><span class="dot"></span> sdd</a>
+    <div class="links">
+      <a href="#how-it-works">How it works</a>
+      <a href="#feature-yaml">The spec</a>
+      <a href="#examples">Examples</a>
+      <a href="#install">Install</a>
+      <a class="github" href="https://github.com/gunawanwilljkt/evals-sdd" target="_blank" rel="noopener">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</nav>
+
+<!-- ════════════════════════ Hero ════════════════════════ -->
+<section class="hero">
+  <div class="container">
+    <div class="eyebrow"><span class="pulse"></span> Spec-Driven Development for Claude Code</div>
+    <h1>Code generation is solved.<br><span class="gradient">Spec fidelity is the bottleneck.</span></h1>
+    <p class="tagline">An eval-first framework for building full-stack and mobile software with Claude Code — autonomous session handoff, structural anti-collusion, and a path to a bounded-autonomy software factory.</p>
+    <div class="ctas">
+      <a href="#install" class="btn btn-primary">Get started <span class="arrow">→</span></a>
+      <a href="https://github.com/gunawanwilljkt/evals-sdd" target="_blank" rel="noopener" class="btn btn-secondary">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
+        View on GitHub
+      </a>
+    </div>
+    <div class="quick-install">
+      <span class="prompt">$</span>
+      <span class="cmd">git clone https://github.com/gunawanwilljkt/evals-sdd.git && export PATH="$PWD/evals-sdd/sdd-plugin/bin:$PATH"</span>
+      <button onclick="navigator.clipboard.writeText('git clone https://github.com/gunawanwilljkt/evals-sdd.git && export PATH="$PWD/evals-sdd/sdd-plugin/bin:$PATH"'); this.textContent='copied'; setTimeout(()=>this.textContent='copy', 1500)">copy</button>
+    </div>
+
+    <div class="hero-ribbon">
+      <div class="phase"><span class="num">01</span>spec</div>
+      <div class="phase"><span class="num">02</span>eval-spec</div>
+      <div class="phase"><span class="num">03</span>plan</div>
+      <div class="phase"><span class="num">04</span>execute</div>
+      <div class="phase"><span class="num">05</span>eval-run</div>
+      <div class="phase terminal"><span class="num">06</span>verify → done</div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Problem ════════════════════════ -->
+<section id="problem">
+  <div class="container">
+    <p class="section-eyebrow">Why this exists</p>
+    <h2>The bottleneck moved.</h2>
+    <p class="section-lede">Modern code generation is now good enough. The failure modes that actually ship to production are about spec fidelity, not syntax.</p>
+
+    <div class="problem-grid">
+      <div class="problem-card">
+        <h3>Vibe-coding</h3>
+        <p>Describe a goal → get plausible code that compiles but doesn't quite match intent. Fine for prototypes; brittle in production.</p>
+      </div>
+      <div class="problem-card">
+        <h3>Context rot</h3>
+        <p>As sessions grow, recall degrades. Beyond ~150k tokens of dense conversation, models forget earlier decisions and contradict themselves.</p>
+      </div>
+      <div class="problem-card">
+        <h3>Evals-after</h3>
+        <p>Tests written after the code, against the code-as-shipped, not the intent. By then the spec lives only in the PR author's head.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Three properties ════════════════════════ -->
+<section id="properties">
+  <div class="container">
+    <p class="section-eyebrow">The premise</p>
+    <h2>Evals are not a checkpoint. They <em>are</em> the spec's enforcement mechanism.</h2>
+    <p class="section-lede">Every spec assertion is bound to an executable evaluator before any code is written. Code cannot ship unless evals pass — and three independent invariants enforce this structurally.</p>
+
+    <div class="props-grid">
+      <div class="prop-card">
+        <div class="icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+        </div>
+        <h3>Eval-first</h3>
+        <p>Spec assertions are co-authored with executable evaluators. The eval-author phase runs <em>before</em> any code. Every runner skeleton fails by default — the first task is to make it pass.</p>
+        <div class="footnote">unit · contract · journey · ux · semantic · regression</div>
+      </div>
+      <div class="prop-card">
+        <div class="icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
+        </div>
+        <h3>Context-rot resilient</h3>
+        <p>Every phase runs in a fresh-context subagent. State lives on disk in a hash-locked <code class="inline">feature.yaml</code>. A four-trigger handoff (task boundary · Stop hook · external loop · manual) keeps the world resumable.</p>
+        <div class="footnote">six specialized subagents · one mechanical CLI</div>
+      </div>
+      <div class="prop-card">
+        <div class="icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+        </div>
+        <h3>Bounded autonomy</h3>
+        <p>Wall-clock caps, retry caps, kill-switch file, and escalation channels. The factory loop runs unattended only inside policy limits — and the judge runs on a different model than the builder to defeat collusion.</p>
+        <div class="footnote">policy.yaml · AGENT_STOP · github-issue escalation</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Lifecycle visual ════════════════════════ -->
+<section id="how-it-works">
+  <div class="container">
+    <p class="section-eyebrow">How it works</p>
+    <h2>Six phases per feature. Each gated by a deterministic predicate over disk state.</h2>
+    <p class="section-lede">No phase advances unless the corresponding eval passes. The CLI is the only authority that flips gates — no LLM creativity in the dispatcher.</p>
+
+    <div class="lifecycle-wrap">
+      <div class="label-strip">
+        <span>// after every phase: atomic state write → handoff dossier refresh → git commit</span>
+        <span>retry-on-NEEDS_WORK · capped by policy.yaml</span>
+      </div>
+
+      <svg viewBox="0 0 1180 320" width="100%" style="max-height:340px">
+        <g>
+          <rect x="20" y="100" width="160" height="80" rx="10" class="fill-surface stroke" />
+          <text x="100" y="135" text-anchor="middle" class="title">spec</text>
+          <text x="100" y="158" text-anchor="middle" class="label">sdd-spec-author</text>
+
+          <rect x="210" y="100" width="160" height="80" rx="10" class="fill-surface stroke" />
+          <text x="290" y="135" text-anchor="middle" class="title">eval-spec</text>
+          <text x="290" y="158" text-anchor="middle" class="label">sdd-eval-author</text>
+
+          <rect x="400" y="100" width="160" height="80" rx="10" class="fill-surface stroke" />
+          <text x="480" y="135" text-anchor="middle" class="title">plan</text>
+          <text x="480" y="158" text-anchor="middle" class="label">sdd-plan-builder</text>
+
+          <rect x="590" y="100" width="160" height="80" rx="10" class="fill-surface stroke" />
+          <text x="670" y="135" text-anchor="middle" class="title">execute</text>
+          <text x="670" y="158" text-anchor="middle" class="label">sdd-executor (× N)</text>
+
+          <rect x="780" y="100" width="160" height="80" rx="10" class="fill-surface stroke" />
+          <text x="860" y="135" text-anchor="middle" class="title">eval-run</text>
+          <text x="860" y="158" text-anchor="middle" class="label">sdd-eval-runner</text>
+
+          <rect x="970" y="100" width="160" height="80" rx="10" class="fill-surface stroke-accent" />
+          <text x="1050" y="135" text-anchor="middle" class="title">verify → done</text>
+          <text x="1050" y="158" text-anchor="middle" class="label">sdd-judge</text>
+        </g>
+
+        <g class="stroke">
+          <path d="M 180 140 L 210 140" />
+          <path d="M 370 140 L 400 140" />
+          <path d="M 560 140 L 590 140" />
+          <path d="M 750 140 L 780 140" />
+          <path d="M 940 140 L 970 140" />
+        </g>
+
+        <g>
+          <text x="195" y="85" text-anchor="middle" class="label label-accent">▼ gate</text>
+          <text x="385" y="85" text-anchor="middle" class="label label-accent">▼ gate</text>
+          <text x="575" y="85" text-anchor="middle" class="label label-accent">▼ gate</text>
+          <text x="765" y="85" text-anchor="middle" class="label label-accent">▼ gate</text>
+          <text x="955" y="85" text-anchor="middle" class="label label-accent">▼ gate</text>
+        </g>
+
+        <g class="stroke-accent-2">
+          <path d="M 670 180 L 670 250 L 480 250 L 480 180" stroke-dasharray="6 4" />
+        </g>
+        <text x="575" y="275" text-anchor="middle" class="label" fill="#fbbf24">retry on NEEDS_WORK</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ feature.yaml ════════════════════════ -->
+<section id="feature-yaml">
+  <div class="container">
+    <p class="section-eyebrow">The artifact</p>
+    <h2>One <code class="inline">feature.yaml</code> per feature. Spec, evals, and plan — hash-locked together.</h2>
+    <p class="section-lede">A single hash-canonicalized file is the source of truth. Spec drift without an explicit <code class="inline">/sdd-respec</code> blocks every downstream transition.</p>
+
+    <div class="feature-yaml">
+      <div>
+<pre><span class="v">id</span>: 001-google-oauth
+<span class="v">title</span>: Google OAuth login
+<span class="v">status</span>: in_progress
+<span class="v">phase</span>: execute
+<span class="v">spec_hash</span>: <span class="s">sha256:abc123...</span>
+
+<span class="c"># ─── SPEC ───</span>
+<span class="v">intent</span>: |
+  Users sign in with Google in one click. Session
+  persists across reload. No email/password fallback.
+
+<span class="v">non_goals</span>: [email/password fallback, account linking]
+
+<span class="v">assertions</span>:
+  - <span class="v">id</span>: A1
+    <span class="v">statement</span>: <span class="s">"Sign-in shows 'Continue with Google'."</span>
+    <span class="v">evals</span>:
+      - { tier: journey, runner: playwright }
+      - { tier: ux,      runner: judge }
+
+<span class="c"># ─── PLAN ───</span>
+<span class="v">tasks</span>:
+  - { id: T-001, status: <span class="g">completed</span>, eval_ids: [A1] }
+  - { id: T-002, status: pending,   eval_ids: [A2, A3] }</pre>
+      </div>
+      <div class="annotation">
+        <div class="item">
+          <h4>HASH-LOCKED</h4>
+          <p>Canonicalize content (exclude non-spec fields), SHA-256. Spec change without <code class="inline">/sdd-respec</code> blocks every downstream transition.</p>
+        </div>
+        <div class="item">
+          <h4>THREE SECTIONS</h4>
+          <p>Spec, evals, and plan live in one file. Less drift surface than parallel files. Schema-validated by the CLI.</p>
+        </div>
+        <div class="item">
+          <h4>LOADABLE COLD</h4>
+          <p>A fresh session reads only this file + the handoff dossier and knows exactly where it is in the lifecycle.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Examples ════════════════════════ -->
+<section id="examples">
+  <div class="container">
+    <p class="section-eyebrow">Worked examples</p>
+    <h2>Two illustrative scenarios — one SaaS, one multi-surface gateway.</h2>
+    <p class="section-lede">The presentation deck walks through both end-to-end with feature.yaml, eval bindings, task execution, and judge verification.</p>
+
+    <div class="examples">
+      <div class="example-card">
+        <span class="tag">Illustrative scenario</span>
+        <h3>InvoiceCloud — SaaS app</h3>
+        <p class="scenario">Multi-tenant invoice-management SaaS. Web-only. Single SDD instance driving features through the full lifecycle — magic-link signup, dashboard, invoice creation, public-link payment.</p>
+        <div class="surfaces">
+          <span>Next.js</span><span>Postgres</span><span>Stripe</span><span>Playwright</span>
+        </div>
+        <a class="link" href="./slides.html#saas">See the walkthrough <span class="arrow">→</span></a>
+      </div>
+      <div class="example-card">
+        <span class="tag">Illustrative scenario</span>
+        <h3>FlowPay — payment gateway</h3>
+        <p class="scenario">Merchant mobile app, backend settlement service, and analyst admin dashboard. Three SDD instances coordinating through a shared <code class="inline">.sdd-meta/</code> regression-eval contract — the canonical multi-surface case.</p>
+        <div class="surfaces">
+          <span>Expo + Maestro</span><span>FastAPI + pytest</span><span>Next.js + Playwright</span>
+        </div>
+        <a class="link" href="./slides.html#flowpay">See the walkthrough <span class="arrow">→</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Stats ════════════════════════ -->
+<section>
+  <div class="container">
+    <div class="stats-strip">
+      <div class="stat">
+        <div class="num">31</div>
+        <div class="label">slides · 6 sections</div>
+      </div>
+      <div class="stat">
+        <div class="num">6</div>
+        <div class="label">specialized subagents</div>
+      </div>
+      <div class="stat">
+        <div class="num">12</div>
+        <div class="label">slash commands</div>
+      </div>
+      <div class="stat">
+        <div class="num">5</div>
+        <div class="label">enforcement hooks</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Install ════════════════════════ -->
+<section id="install" class="install-section">
+  <div class="container">
+    <p class="section-eyebrow">Get started</p>
+    <h2>Five commands. One dependency. Then drive the lifecycle.</h2>
+    <p class="section-lede">The plugin is portable Python stdlib + PyYAML. No Node, no Docker, no service to run.</p>
+
+    <div class="install-grid">
+      <div class="steps">
+        <div class="step">
+          <div class="num">1</div>
+          <div class="body">
+            <h4>Clone the repo</h4>
+            <p>git clone https://github.com/gunawanwilljkt/evals-sdd.git</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">2</div>
+          <div class="body">
+            <h4>Add the CLI to PATH</h4>
+            <p>export PATH="$PWD/evals-sdd/sdd-plugin/bin:$PATH"</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">3</div>
+          <div class="body">
+            <h4>Install PyYAML</h4>
+            <p>pip install pyyaml</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">4</div>
+          <div class="body">
+            <h4>Merge hooks into Claude Code settings</h4>
+            <p>sdd-plugin/settings.snippet.json → settings.json</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">5</div>
+          <div class="body">
+            <h4>Inside your project, capture an objective</h4>
+            <p>/sdd-objective "Build the OAuth login flow"</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="terminal">
+        <div class="chrome">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="title">claude · ~/projects/my-app</span>
+        </div>
+        <div class="body"><span class="prompt">›</span> <span class="user-input">/sdd-spec</span>
+
+<span class="out">Running</span> <span class="json">sdd next</span><span class="out">...</span>
+<span class="json">{ "action": "spawn", "subagent": "sdd-spec-author",
+  "feature": "001-google-oauth", "phase": "spec" }</span>
+
+<span class="out">Spawning</span> <span class="user-input">sdd-spec-author</span> <span class="out">(fresh context)...</span>
+  <span class="out">▸ drafting feature.yaml: intent + 4 assertions</span>
+  <span class="out">▸ ready_for: eval-spec</span>
+
+<span class="out">Validating output...</span> <span class="ok">✓ schema</span> <span class="ok">✓ hash</span>
+<span class="out">Committing...</span>            <span class="ok">✓ a3f1c8d</span>
+<span class="out">Refreshing handoff dossier...</span> <span class="ok">✓</span>
+
+<span class="ok">✓ Phase advanced: spec → eval-spec.</span>
+<span class="out">Next: run</span> <span class="user-input">/sdd-eval-spec</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════════════════════ Footer ════════════════════════ -->
+<footer>
+  <div class="container">
+    <div class="inner">
+      <div class="brand-col">
+        <h4><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent);margin-right:8px;vertical-align:middle"></span>sdd</h4>
+        <p>An eval-first framework for Claude Code. Built so the bottleneck moves from spec fidelity back to product thinking.</p>
+      </div>
+      <div class="col">
+        <h5>Documentation</h5>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/blob/main/FRAMEWORK.md">Framework spec</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/blob/main/KNOWN-ISSUES.md">Known issues</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/reasoning">Design trail</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/examples">Examples</a>
+      </div>
+      <div class="col">
+        <h5>Plugin</h5>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/sdd-plugin">Plugin source</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/sdd-plugin/agents">Subagents</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/sdd-plugin/hooks">Hooks</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/tree/main/sdd-plugin/runners">Runners</a>
+      </div>
+      <div class="col">
+        <h5>Resources</h5>
+        <a href="./slides.html">Presentation (dark)</a>
+        <a href="./slides-light.html">Presentation (light)</a>
+        <a href="./slides-print.html">Presentation (print)</a>
+        <a href="https://github.com/gunawanwilljkt/evals-sdd/issues">Issues</a>
+      </div>
+    </div>
+    <div class="bottom">
+      <span>SDD v0.1 · MIT licensed</span>
+      <span>Built with Claude Code · <a href="https://github.com/gunawanwilljkt/evals-sdd" style="color:var(--text-dim);text-decoration:none">github.com/gunawanwilljkt/evals-sdd</a></span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

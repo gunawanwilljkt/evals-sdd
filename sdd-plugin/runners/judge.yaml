@@ -1,0 +1,13 @@
+# Built-in LLM-as-judge runner for ux + semantic evals.
+# Reads a rubric and evidence (screenshots/text) and asks a fresh-context
+# judge subagent for PASS/FLAG/FAIL + rationale.
+name: judge
+language: builtin
+cmd: "internal:sdd-judge-runner"
+verdict_parser_kind: builtin-judge
+evidence_dir: ".sdd/runs/{feature_id}/{run_id}/evidence/judge"
+artifact_globs:
+  - ".sdd/runs/{feature_id}/{run_id}/evidence/judge/**/*"
+timeout_seconds: 300
+# The judge uses the model configured in policy.yaml: models.judge
+# (defaults to a different model than models.builder for anti-collusion).

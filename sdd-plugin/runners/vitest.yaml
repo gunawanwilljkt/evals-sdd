@@ -1,0 +1,9 @@
+# Runner adapter for Vitest (unit + contract evals).
+name: vitest
+language: typescript
+cmd: "npx vitest run {file} --reporter=json --outputFile=.sdd/runs/{feature_id}/{run_id}/vitest.json"
+verdict_parser_kind: builtin-vitest
+evidence_dir: ".sdd/runs/{feature_id}/{run_id}/evidence/vitest"
+artifact_globs:
+  - ".sdd/runs/{feature_id}/{run_id}/vitest.json"
+timeout_seconds: 60

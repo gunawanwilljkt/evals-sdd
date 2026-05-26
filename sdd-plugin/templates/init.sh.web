@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SDD init script — web project template.
+# Required to:
+#   1. Verify dev dependencies installed.
+#   2. Start (or assert running) the dev server.
+#   3. Run a 30s e2e smoke against at least one completed feature.
+#   4. Exit 0 only on success.
+#
+# Customize for your project.
+
+set -euo pipefail
+
+echo "[init.sh] verifying dependencies..."
+if [[ ! -d node_modules ]]; then
+  npm install --no-audit --no-fund
+fi
+
+echo "[init.sh] starting dev server (if not already)..."
+if ! curl -fsS http://localhost:3000 > /dev/null 2>&1; then
+  npm run dev &>/dev/null &
+  DEV_PID=$!
+  # Wait up to 30s for the server
+  for i in {1..30}; do
+    if curl -fsS http://localhost:3000 > /dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  if ! curl -fsS http://localhost:3000 > /dev/null 2>&1; then
+    echo "[init.sh] FAIL: dev server did not respond on :3000 after 30s"
+    exit 1
+  fi
+fi
+
+echo "[init.sh] running e2e smoke..."
+# Replace this with your project's smoke test
+if [[ -f playwright.smoke.config.ts ]]; then
+  npx playwright test --config=playwright.smoke.config.ts --timeout=10000 || {
+    echo "[init.sh] FAIL: smoke test failed"
+    exit 1
+  }
+else
+  echo "[init.sh] WARN: no smoke config; replace this block with a real check"
+fi
+
+echo "[init.sh] OK"
+exit 0

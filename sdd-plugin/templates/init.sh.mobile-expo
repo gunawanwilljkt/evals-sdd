@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# SDD init script — mobile (Expo) template.
+# Required to:
+#   1. Verify Expo CLI + deps.
+#   2. Start Expo dev server (or assert running).
+#   3. Run a Maestro smoke flow against at least one completed feature.
+#   4. Exit 0 only on success.
+
+set -euo pipefail
+
+echo "[init.sh] checking expo + maestro..."
+command -v npx >/dev/null || { echo "FAIL: npx not found"; exit 1; }
+
+if ! command -v maestro >/dev/null; then
+  echo "[init.sh] WARN: maestro CLI not installed; journey evals will skip"
+fi
+
+if [[ ! -d node_modules ]]; then
+  npm install --no-audit --no-fund
+fi
+
+echo "[init.sh] starting expo (if not already)..."
+if ! curl -fsS http://localhost:8081/status > /dev/null 2>&1; then
+  npx expo start --non-interactive &>/dev/null &
+  for i in {1..30}; do
+    sleep 1
+    curl -fsS http://localhost:8081/status > /dev/null 2>&1 && break
+  done
+  curl -fsS http://localhost:8081/status > /dev/null 2>&1 || {
+    echo "[init.sh] FAIL: expo did not start in 30s"
+    exit 1
+  }
+fi
+
+echo "[init.sh] running smoke flow..."
+if [[ -f .maestro/smoke.yaml ]] && command -v maestro >/dev/null; then
+  maestro test .maestro/smoke.yaml --timeout 60 || {
+    echo "[init.sh] FAIL: maestro smoke failed"
+    exit 1
+  }
+else
+  echo "[init.sh] WARN: no .maestro/smoke.yaml; replace with a real check"
+fi
+
+echo "[init.sh] OK"
+exit 0

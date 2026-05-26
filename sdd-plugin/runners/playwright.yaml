@@ -1,0 +1,11 @@
+# Runner adapter for Playwright (web journey evals).
+name: playwright
+language: typescript
+cmd: "npx playwright test {file} --reporter=json --output=.sdd/runs/{feature_id}/{run_id}/playwright"
+verdict_parser_kind: builtin-playwright
+evidence_dir: ".sdd/runs/{feature_id}/{run_id}/evidence/playwright"
+artifact_globs:
+  - ".sdd/runs/{feature_id}/{run_id}/playwright/**/*.png"
+  - ".sdd/runs/{feature_id}/{run_id}/playwright/**/*.zip"
+  - ".sdd/runs/{feature_id}/{run_id}/playwright/**/*.json"
+timeout_seconds: 120

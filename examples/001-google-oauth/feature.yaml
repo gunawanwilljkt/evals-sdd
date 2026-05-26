@@ -1,0 +1,80 @@
+id: 001-google-oauth
+title: Google OAuth login
+status: in_progress
+phase: execute
+spec_hash: sha256:0000000000000000000000000000000000000000000000000000000000000000   # placeholder; real value computed by `sdd hash-spec`
+created_at: 2026-05-26T12:00:00Z
+
+# ─── SPEC ───
+intent: |
+  Users sign in with Google in one click. On success, route to /dashboard
+  with a server-validated session cookie (httpOnly). On failure, return to
+  /login with a non-leaky generic error. Session persists across reload.
+
+non_goals:
+  - email/password fallback
+  - account linking with other providers
+  - "remember me" beyond session-cookie default
+  - GitHub OAuth (future feature)
+
+assertions:
+  - id: A1
+    statement: "Sign-in page shows a single 'Continue with Google' button."
+    evals:
+      - { tier: journey, runner: playwright, file: evals/A1.journey.spec.ts, gate: required, evidence: [screenshots/A1.png] }
+      - { tier: ux,      runner: judge,     rubric: evals/A1.ux.rubric.md, gate: flag }
+
+  - id: A2
+    statement: "Clicking the button initiates Google OAuth, the callback creates a session, and the user is routed to /dashboard."
+    evals:
+      - { tier: journey,  runner: playwright, file: evals/A2.journey.spec.ts, gate: required, evidence: [screenshots/A2.png, logs/A2.console.txt] }
+      - { tier: contract, runner: vitest,     file: evals/A2.contract.test.ts, gate: required }
+
+  - id: A3
+    statement: "The session persists across page reload (cookie survives, /dashboard remains accessible without re-auth)."
+    evals:
+      - { tier: journey, runner: playwright, file: evals/A3.journey.spec.ts, gate: required, evidence: [screenshots/A3-before.png, screenshots/A3-after-reload.png] }
+
+  - id: A4
+    statement: "OAuth failure (user denial, network error, invalid token) routes back to /login with a generic error message; no OAuth token leaks into the URL."
+    evals:
+      - { tier: journey,  runner: playwright, file: evals/A4.journey.spec.ts, gate: required }
+      - { tier: semantic, runner: judge,      rubric: evals/A4.security.rubric.md, gate: required }
+
+# ─── PLAN ───
+tasks:
+  - id: T-001
+    title: "Wire OAuth client (NextAuth.js v5 with Google provider)"
+    status: completed
+    eval_ids: [A1]
+    completed_at: 2026-05-26T13:10:00Z
+    commit: a1b2c3d
+  - id: T-002
+    title: "Add /api/auth/callback/google route + dashboard redirect"
+    status: completed
+    eval_ids: [A1, A2]
+    blocked_by: [T-001]
+    completed_at: 2026-05-26T13:50:00Z
+    commit: e4f5g6h
+  - id: T-003
+    title: "Session persistence via httpOnly cookie + iron-session"
+    status: pending
+    eval_ids: [A3]
+    blocked_by: [T-002]
+  - id: T-004
+    title: "OAuth failure handling: generic error UX, no token in URL"
+    status: pending
+    eval_ids: [A4]
+    blocked_by: [T-002]
+
+# ─── VERDICT POINTERS ───
+latest_run: .sdd/runs/001-google-oauth/2026-05-26T13-50-00Z/
+
+# ─── RETRY STATE ───
+retries:
+  spec: 0
+  eval-spec: 0
+  plan: 0
+  execute: 0
+  eval-run: 0
+  verify: 0

@@ -1,0 +1,11 @@
+# Runner adapter for Maestro (mobile journey evals).
+name: maestro
+language: yaml
+cmd: "maestro test {file} --format json --output .sdd/runs/{feature_id}/{run_id}/maestro.json"
+verdict_parser_kind: builtin-maestro
+evidence_dir: ".sdd/runs/{feature_id}/{run_id}/evidence/maestro"
+artifact_globs:
+  - ".sdd/runs/{feature_id}/{run_id}/maestro.json"
+  - ".sdd/runs/{feature_id}/{run_id}/evidence/maestro/**/*.png"
+  - ".sdd/runs/{feature_id}/{run_id}/evidence/maestro/**/*.mp4"
+timeout_seconds: 180

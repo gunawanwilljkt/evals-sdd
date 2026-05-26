@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDD — Spec-Driven Development for Claude Code · Dark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --bg-elevated: #131820;
+    --bg-code: #0d1219;
+    --surface: #1a2030;
+    --border: #2a3242;
+    --border-strong: #3a4258;
+    --text: #e6e9ef;
+    --text-dim: #9aa3b3;
+    --text-dimmer: #6b7385;
+    --accent: #5eead4;      /* signal / do this */
+    --accent-2: #fbbf24;    /* warning / caveat */
+    --accent-3: #818cf8;    /* secondary highlight */
+    --danger: #fb7185;
+    --good: #4ade80;
+    --pad: 64px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    scroll-snap-type: y mandatory;
+    overflow-y: scroll;
+    height: 100vh;
+  }
+
+  .slide {
+    min-height: 100vh;
+    width: 100%;
+    padding: var(--pad);
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Footer with section + slide number */
+  .footer {
+    position: absolute;
+    bottom: 24px;
+    right: var(--pad);
+    left: var(--pad);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dimmer);
+    letter-spacing: 0.04em;
+  }
+
+  .footer .section-label { text-transform: uppercase; }
+  .footer .slide-num::before { content: '— '; }
+
+  /* Cover slide */
+  .cover {
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    background: radial-gradient(ellipse at center, var(--bg-elevated) 0%, var(--bg) 70%);
+  }
+  .cover .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: var(--accent);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 32px;
+  }
+  .cover h1 {
+    font-size: 84px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+    margin-bottom: 32px;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .cover .tagline {
+    font-size: 26px;
+    color: var(--text-dim);
+    max-width: 900px;
+    font-weight: 300;
+    margin-bottom: 48px;
+  }
+  .cover .meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--text-dimmer);
+    letter-spacing: 0.1em;
+  }
+
+  /* Section divider slides */
+  .divider {
+    justify-content: center;
+    background: linear-gradient(135deg, var(--bg-elevated) 0%, var(--bg) 100%);
+  }
+  .divider .section-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px;
+    color: var(--accent);
+    letter-spacing: 0.3em;
+    margin-bottom: 24px;
+  }
+  .divider h2 {
+    font-size: 72px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    max-width: 1000px;
+    margin-bottom: 24px;
+  }
+  .divider .section-tagline {
+    font-size: 22px;
+    color: var(--text-dim);
+    max-width: 700px;
+    font-weight: 300;
+  }
+
+  /* Standard slide */
+  .slide h2 {
+    font-size: 44px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    margin-bottom: 16px;
+  }
+  .slide .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .slide .lede {
+    font-size: 20px;
+    color: var(--text-dim);
+    font-weight: 300;
+    max-width: 900px;
+    margin-bottom: 40px;
+  }
+
+  /* Layout helpers */
+  .content { flex: 1; display: flex; flex-direction: column; gap: 28px; }
+  .row { display: flex; gap: 32px; }
+  .col { flex: 1; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+
+  /* Cards & boxes */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+  }
+  .card h3 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    color: var(--accent);
+  }
+  .card p {
+    font-size: 15px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+  .card.warn h3 { color: var(--accent-2); }
+  .card.danger h3 { color: var(--danger); }
+  .card.good h3 { color: var(--good); }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    color: var(--text-dim);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  td code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    color: var(--accent);
+    background: var(--bg-code);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  /* Code blocks */
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px 24px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+    color: var(--text);
+  }
+  pre .k  { color: #c084fc; font-weight: 500; }    /* keyword */
+  pre .s  { color: #5eead4; }                       /* string */
+  pre .c  { color: var(--text-dimmer); font-style: italic; } /* comment */
+  pre .n  { color: #fbbf24; }                       /* number/literal */
+  pre .v  { color: #818cf8; }                       /* variable / key */
+  pre .p  { color: var(--text-dim); }               /* punctuation */
+  pre .e  { color: #fb7185; }                       /* error / fail */
+  pre .g  { color: #4ade80; }                       /* good / pass */
+
+  code.inline {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.92em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 4px;
+    color: var(--accent);
+  }
+
+  /* Lists */
+  ul.bullets {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  ul.bullets li {
+    padding-left: 28px;
+    position: relative;
+    font-size: 17px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+  ul.bullets li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    width: 12px;
+    height: 2px;
+    background: var(--accent);
+  }
+  ul.bullets li strong {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  ul.bullets li em {
+    color: var(--text-dim);
+    font-style: normal;
+  }
+
+  /* Terminal mockup */
+  .terminal {
+    background: #050810;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: hidden;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .terminal .chrome {
+    background: #0d1219;
+    padding: 10px 16px;
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .terminal .chrome span {
+    width: 12px; height: 12px; border-radius: 50%;
+  }
+  .terminal .chrome .r { background: #fb7185; }
+  .terminal .chrome .y { background: #fbbf24; }
+  .terminal .chrome .g { background: #4ade80; }
+  .terminal .chrome .title {
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    margin-left: auto;
+    color: var(--text-dimmer);
+    font-size: 11px;
+  }
+  .terminal .body {
+    padding: 18px 22px;
+    color: var(--text);
+  }
+  .terminal .prompt { color: var(--accent); }
+  .terminal .user-input { color: var(--text); }
+  .terminal .out { color: var(--text-dim); }
+  .terminal .json { color: #fbbf24; }
+  .terminal .ok  { color: var(--good); }
+  .terminal .err { color: var(--danger); }
+  .terminal .spawn { color: var(--accent-3); }
+
+  /* SVG default styling */
+  svg .stroke { stroke: var(--border-strong); stroke-width: 1.5; fill: none; }
+  svg .stroke-accent { stroke: var(--accent); stroke-width: 2; fill: none; }
+  svg .stroke-accent-2 { stroke: var(--accent-2); stroke-width: 2; fill: none; }
+  svg .fill-surface { fill: var(--surface); }
+  svg .fill-bg { fill: var(--bg); }
+  svg text { fill: var(--text); font-family: 'Inter', sans-serif; font-size: 14px; }
+  svg text.label { font-family: 'JetBrains Mono', monospace; font-size: 12px; fill: var(--text-dim); }
+  svg text.label-accent { fill: var(--accent); }
+  svg text.title { font-size: 16px; font-weight: 600; fill: var(--text); }
+
+  /* Tags / chips */
+  .chip {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    letter-spacing: 0.04em;
+  }
+  .chip.illustrative {
+    color: var(--accent-2);
+    border-color: var(--accent-2);
+  }
+  .chip.accent {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .chip.danger { color: var(--danger); border-color: var(--danger); }
+  .chip.good { color: var(--good); border-color: var(--good); }
+
+  /* Inline metric blocks */
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    text-align: center;
+  }
+  .metric .num {
+    font-size: 36px;
+    font-weight: 700;
+    color: var(--accent);
+    font-family: 'JetBrains Mono', monospace;
+    line-height: 1;
+    margin-bottom: 8px;
+  }
+  .metric .label {
+    font-size: 12px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* Two-column with code + caption */
+  .code-with-caption .caption {
+    color: var(--text-dim);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .code-with-caption .caption strong { color: var(--accent); }
+
+  /* Highlight callout */
+  .callout {
+    background: linear-gradient(135deg, color-mix(in oklab, var(--accent) 12%, transparent), color-mix(in oklab, var(--accent) 4%, transparent));
+    border-left: 3px solid var(--accent);
+    padding: 18px 24px;
+    border-radius: 0 8px 8px 0;
+    font-size: 16px;
+    color: var(--text);
+  }
+  .callout strong { color: var(--accent); }
+  .callout.warn {
+    background: linear-gradient(135deg, color-mix(in oklab, var(--accent-2) 12%, transparent), color-mix(in oklab, var(--accent-2) 4%, transparent));
+    border-left-color: var(--accent-2);
+  }
+  .callout.warn strong { color: var(--accent-2); }
+
+  /* Print friendliness baseline (the print version override is in its own file) */
+  @media print {
+    body { scroll-snap-type: none; height: auto; }
+    .slide { page-break-after: always; min-height: 100vh; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════ Slide 1: Cover ════════════════════════ -->
+<section class="slide cover">
+  <div class="eyebrow">Spec-Driven Development for Claude Code</div>
+  <h1>SDD</h1>
+  <p class="tagline">An eval-first framework for building full-stack and mobile software with autonomous session handoff and bounded-autonomy factory mode.</p>
+  <p class="meta">v0.1 · 2026-05-26 · Anthropic Claude Code Plugin</p>
+  <div class="footer">
+    <span class="section-label">Cover</span>
+    <span class="slide-num">01 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 2: The Problem ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Why this exists</p>
+  <h2>The bottleneck moved.</h2>
+  <p class="lede">Code generation is now good enough. The failure modes that ship to production are about <em style="color:var(--accent-2)">spec fidelity</em>, not syntax.</p>
+
+  <div class="content grid-3">
+    <div class="card danger">
+      <h3>Vibe-coding</h3>
+      <p>Describe a goal → get plausible code that compiles but doesn't quite match intent. Works for prototypes, fails in production.</p>
+    </div>
+    <div class="card danger">
+      <h3>Context rot</h3>
+      <p>As sessions grow, recall degrades. Beyond ~150k tokens of dense conversation, models forget earlier decisions and contradict themselves.</p>
+    </div>
+    <div class="card danger">
+      <h3>Evals-after</h3>
+      <p>Tests written after the code, against the code-as-shipped, not the intent. By then the spec lives only in the PR author's head.</p>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§1 · Why SDD</span>
+    <span class="slide-num">02 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 3: The Premise + Vision ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The premise</p>
+  <h2>Evals are not a checkpoint. They are the spec's enforcement mechanism.</h2>
+
+  <div class="content">
+    <div class="grid-2" style="gap:40px;margin-top:8px">
+      <div>
+        <h3 style="font-size:22px;margin-bottom:14px;color:var(--accent)">Three properties we need</h3>
+        <ul class="bullets">
+          <li><strong>Eval-first.</strong> Every spec assertion bound to an executable evaluator <em>before</em> any code is written.</li>
+          <li><strong>Context-rot resilient.</strong> Every phase runs in a fresh-context subagent. State lives on disk.</li>
+          <li><strong>Bounded autonomy.</strong> Wall-clock caps, retry caps, kill-switch, human escalation. No runaway loops.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="font-size:22px;margin-bottom:14px;color:var(--accent-2)">The north star</h3>
+        <div class="callout">
+          A <strong>self-running software factory</strong>: an operator captures an objective → SDD derives specs → plans → codes → evals → ships. Bounded autonomy with safe escalation when the framework can't be confident.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§1 · Why SDD</span>
+    <span class="slide-num">03 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 4: Section divider ════════════════════════ -->
+<section class="slide divider">
+  <p class="section-num">SECTION 2</p>
+  <h2>How it works</h2>
+  <p class="section-tagline">Six phases. Two layers. Six subagents. One feature.yaml. Three layers of structural enforcement.</p>
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">04 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 5: Six-phase lifecycle ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The lifecycle</p>
+  <h2>Six phases per feature. Each gated by passing evals.</h2>
+  <p class="lede">No phase advances unless a deterministic gate predicate over disk state returns <code class="inline">true</code>.</p>
+
+  <div class="content" style="justify-content:center">
+    <svg viewBox="0 0 1180 360" width="100%" style="max-height:380px">
+      <!-- Phase boxes -->
+      <g>
+        <rect x="20" y="120" width="160" height="80" rx="10" class="fill-surface stroke" />
+        <text x="100" y="155" text-anchor="middle" class="title">spec</text>
+        <text x="100" y="178" text-anchor="middle" class="label">sdd-spec-author</text>
+
+        <rect x="210" y="120" width="160" height="80" rx="10" class="fill-surface stroke" />
+        <text x="290" y="155" text-anchor="middle" class="title">eval-spec</text>
+        <text x="290" y="178" text-anchor="middle" class="label">sdd-eval-author</text>
+
+        <rect x="400" y="120" width="160" height="80" rx="10" class="fill-surface stroke" />
+        <text x="480" y="155" text-anchor="middle" class="title">plan</text>
+        <text x="480" y="178" text-anchor="middle" class="label">sdd-plan-builder</text>
+
+        <rect x="590" y="120" width="160" height="80" rx="10" class="fill-surface stroke" />
+        <text x="670" y="155" text-anchor="middle" class="title">execute</text>
+        <text x="670" y="178" text-anchor="middle" class="label">sdd-executor (× N)</text>
+
+        <rect x="780" y="120" width="160" height="80" rx="10" class="fill-surface stroke" />
+        <text x="860" y="155" text-anchor="middle" class="title">eval-run</text>
+        <text x="860" y="178" text-anchor="middle" class="label">sdd-eval-runner</text>
+
+        <rect x="970" y="120" width="160" height="80" rx="10" class="fill-surface stroke-accent" />
+        <text x="1050" y="155" text-anchor="middle" class="title">verify → done</text>
+        <text x="1050" y="178" text-anchor="middle" class="label">sdd-judge</text>
+      </g>
+
+      <!-- Arrows -->
+      <g class="stroke">
+        <path d="M 180 160 L 210 160" />
+        <path d="M 370 160 L 400 160" />
+        <path d="M 560 160 L 590 160" />
+        <path d="M 750 160 L 780 160" />
+        <path d="M 940 160 L 970 160" />
+      </g>
+
+      <!-- Gates -->
+      <g>
+        <text x="195" y="100" text-anchor="middle" class="label label-accent">▼ gate</text>
+        <text x="385" y="100" text-anchor="middle" class="label label-accent">▼ gate</text>
+        <text x="575" y="100" text-anchor="middle" class="label label-accent">▼ gate</text>
+        <text x="765" y="100" text-anchor="middle" class="label label-accent">▼ gate</text>
+        <text x="955" y="100" text-anchor="middle" class="label label-accent">▼ gate</text>
+      </g>
+
+      <!-- Loop back -->
+      <g class="stroke-accent-2">
+        <path d="M 670 200 L 670 280 L 480 280 L 480 200" stroke-dasharray="6 4" />
+      </g>
+      <text x="575" y="305" text-anchor="middle" class="label" fill="#fbbf24">retry on NEEDS_WORK · capped by policy.yaml</text>
+
+      <!-- Handoff write annotation -->
+      <text x="590" y="35" text-anchor="middle" class="title" fill="#9aa3b3" font-size="13">After every phase: atomic state write → handoff dossier refresh → git commit</text>
+      <line x1="100" y1="50" x2="1050" y2="50" stroke="#3a4258" stroke-width="1" stroke-dasharray="3 3" />
+    </svg>
+
+    <div class="callout">
+      <strong>Eval-as-gate.</strong> The gate predicate is a pure function over disk state — verdict file + spec hash + retry counter. The CLI is the only authority. No LLM is involved in deciding whether to advance.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">05 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 6: Two-layer model + subagents ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The architecture</p>
+  <h2>Two layers: mechanical CLI dispatcher + creative subagent cohort.</h2>
+
+  <div class="content">
+    <div class="grid-2" style="gap:32px;margin-top:8px">
+      <div class="card">
+        <h3>Mechanical layer — <code class="inline">sdd</code> CLI</h3>
+        <p style="margin-bottom:12px">Bash-callable Python script. Reads disk state, computes next action, validates output, materializes handoff. Fully deterministic.</p>
+        <p style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--text)">
+          sdd next · sdd validate · sdd commit<br>
+          sdd handoff · sdd resume · sdd hash-spec
+        </p>
+      </div>
+      <div class="card warn">
+        <h3>Creative layer — six subagents</h3>
+        <p>Each spawned via the Agent tool with a fresh context window. Each has a strict tool allowlist and a structured JSON return schema. The orchestrator never sees their raw transcripts.</p>
+      </div>
+    </div>
+
+    <table style="margin-top:8px">
+      <thead><tr><th>Subagent</th><th>Role</th><th>Tools</th></tr></thead>
+      <tbody>
+        <tr><td><code>sdd-spec-author</code></td><td>Intent, non-goals, testable assertions</td><td>Read, Write, Grep, Glob</td></tr>
+        <tr><td><code>sdd-eval-author</code></td><td>Bind every assertion to executable evals (default-fail)</td><td>Read, Write, WebSearch</td></tr>
+        <tr><td><code>sdd-plan-builder</code></td><td>Decompose into ordered tasks with eval_id bindings</td><td>Read, Write, Grep</td></tr>
+        <tr><td><code>sdd-executor</code></td><td>Implement one task; make local evals pass; commit</td><td>Read, Write, Edit, Bash</td></tr>
+        <tr><td><code>sdd-eval-runner</code></td><td>Run full eval suite; write verdict + stage evidence</td><td>Read, Bash, Write (.sdd/runs/* only)</td></tr>
+        <tr><td><code>sdd-judge</code></td><td>Fresh-context review (different model). Anti-collusion.</td><td>Read only</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">06 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 7: feature.yaml SSOT ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Single source of truth</p>
+  <h2>One <code class="inline">feature.yaml</code> per feature. Spec + evals + plan, hash-locked.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.4">
+<pre><span class="v">id</span>: 001-google-oauth
+<span class="v">title</span>: Google OAuth login
+<span class="v">status</span>: in_progress
+<span class="v">phase</span>: execute
+<span class="v">spec_hash</span>: <span class="s">sha256:abc123...</span>
+
+<span class="c"># ─── SPEC ───</span>
+<span class="v">intent</span>: |
+  Users sign in with Google in one click. Session
+  persists across reload. No email/password fallback.
+
+<span class="v">assertions</span>:
+  - <span class="v">id</span>: A1
+    <span class="v">statement</span>: <span class="s">"Sign-in page shows 'Continue with Google'."</span>
+    <span class="v">evals</span>:
+      - { <span class="v">tier</span>: journey, <span class="v">runner</span>: playwright, <span class="v">file</span>: evals/A1.spec.ts }
+      - { <span class="v">tier</span>: ux,      <span class="v">runner</span>: judge,     <span class="v">rubric</span>: evals/A1.ux.md }
+
+<span class="c"># ─── PLAN ───</span>
+<span class="v">tasks</span>:
+  - { <span class="v">id</span>: T-001, <span class="v">status</span>: completed, <span class="v">eval_ids</span>: [A1] }
+  - { <span class="v">id</span>: T-002, <span class="v">status</span>: pending,   <span class="v">eval_ids</span>: [A2, A3] }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:18px">
+        <div class="card">
+          <h3>Hash-locked</h3>
+          <p>Canonicalize content (exclude non-spec fields), SHA-256. Spec change without <code class="inline">/sdd-respec</code> = blocked transition.</p>
+        </div>
+        <div class="card warn">
+          <h3>Three sections, one file</h3>
+          <p>Spec, evals, and plan live together. Fewer files, less drift surface. <code class="inline">sdd validate</code> enforces schema.</p>
+        </div>
+        <div class="card good">
+          <h3>Loadable cold</h3>
+          <p>A fresh session reads only this file + the handoff dossier and knows exactly where it is.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">07 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 8: Six eval tiers ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The eval contract</p>
+  <h2>Six tiers, runner-agnostic. Bring your test runner; SDD adapts.</h2>
+
+  <div class="content">
+    <table>
+      <thead><tr><th>Tier</th><th>What it checks</th><th>Default runner</th><th>Default gate</th></tr></thead>
+      <tbody>
+        <tr><td><code>unit</code></td><td>Pure function correctness</td><td>vitest / pytest / xctest</td><td><span class="chip danger">required</span></td></tr>
+        <tr><td><code>contract</code></td><td>API and data-shape conformance</td><td>vitest + zod / pytest + pydantic</td><td><span class="chip danger">required</span></td></tr>
+        <tr><td><code>journey</code></td><td>End-to-end user flow</td><td>playwright / maestro / detox</td><td><span class="chip danger">required</span></td></tr>
+        <tr><td><code>ux</code></td><td>Visual / interaction quality vs. rubric</td><td>judge subagent (LLM-as-judge)</td><td><span class="chip">flag</span></td></tr>
+        <tr><td><code>semantic</code></td><td>Freeform output meets a rubric</td><td>judge subagent</td><td><span class="chip danger">required if LLM-output</span></td></tr>
+        <tr><td><code>regression</code></td><td>Golden-dataset pass rate stable</td><td>custom diff runner</td><td><span class="chip danger">required</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout warn">
+      <strong>Runner adapters</strong> are YAML files in <code class="inline">.sdd/runners/</code>. Any test runner that produces JSON output can be wrapped. Mobile-neutral by construction.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">08 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 9: Default-FAIL + anti-collusion ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Structural enforcement</p>
+  <h2>Three independent layers. All must be defeated to advance without doing the work.</h2>
+
+  <div class="content grid-3">
+    <div class="card">
+      <h3>1 · Verdict-level</h3>
+      <p>Every assertion's verdict starts <code class="inline">FAIL</code>. Flipping to <code class="inline">PASS</code> requires the eval-runner to produce real evidence (screenshots, logs) and a <code class="inline">PreToolUse</code> hook to confirm an evidence-Read happened first.</p>
+    </div>
+    <div class="card">
+      <h3>2 · Skeleton-level</h3>
+      <p>The eval-author writes runner files that <em>fail by default</em> — <code class="inline">expect(true).toBe(false)</code> placeholders with TODO markers. The first executor task is to make them pass.</p>
+    </div>
+    <div class="card">
+      <h3>3 · Gate-level</h3>
+      <p>The CLI's gate predicate defaults <code class="inline">FAIL</code>. Returns <code class="inline">PASS</code> only when its precondition is satisfied by disk state. No LLM is in this decision.</p>
+    </div>
+  </div>
+
+  <div class="content" style="margin-top:24px">
+    <div class="callout">
+      <strong>Anti-collusion.</strong> The <code class="inline">sdd-judge</code> subagent has <em>no Write tools</em>, a <em>fresh context</em>, and (by default) runs on a <em>different model</em> than the builder. It cannot grade work it could have done.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">09 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 10: Handoff dossier ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The carrier of state</p>
+  <h2>One markdown file, ≤ 200 lines. A fresh session loads only this.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.3">
+<pre><span class="c"># SDD Handoff @ 2026-05-26T14:30:00Z</span>
+
+<span class="c">## GOAL</span>
+Add user authentication with social login...
+
+<span class="c">## CURRENT_PHASE</span>
+execute (on 001-google-oauth)
+
+<span class="c">## ACTIVE_FEATURE</span>
+<span class="v">**001-google-oauth**</span> — Google OAuth login
+- spec_hash: <span class="s">sha256:abc123...</span>
+- completed: T-001, T-002
+- pending: T-003, T-004, T-005
+
+<span class="c">## LAST_VERDICT</span>
+PASS — judge approved T-002 commit.
+
+<span class="c">## NEXT_ACTION</span>
+Spawn <span class="v">`sdd-executor`</span> for task T-003 (session persistence).
+
+<span class="c">## POLICY_STATE</span>
+Wall clock: 18min / 240min · Retries (execute): 1 / 5</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:18px;justify-content:center">
+        <ul class="bullets">
+          <li><strong>Regenerated from manifest</strong> after every commit point — never appended.</li>
+          <li><strong>Stays small.</strong> Heavy detail lives in <code class="inline">decisions.md</code> (full log) and <code class="inline">feature.yaml</code>.</li>
+          <li><strong>NEXT_ACTION is concrete.</strong> Names the exact subagent and task. No "figure it out."</li>
+          <li><strong>Atomic write</strong> via temp file + rename. Partial states never visible.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">10 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 11: Four-trigger handoff ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Defense in depth</p>
+  <h2>Four handoff triggers. All active simultaneously.</h2>
+  <p class="lede">The framework never relies on the LLM choosing when to stop. There is always a deterministic safety net.</p>
+
+  <div class="content" style="justify-content:center">
+    <svg viewBox="0 0 1100 320" width="100%" style="max-height:340px">
+      <!-- Center: handoff write -->
+      <g>
+        <circle cx="550" cy="160" r="70" class="fill-surface stroke-accent" />
+        <text x="550" y="155" text-anchor="middle" class="title">handoff</text>
+        <text x="550" y="175" text-anchor="middle" class="label">dossier write</text>
+      </g>
+
+      <!-- Trigger 1: task boundary (top left) -->
+      <g>
+        <rect x="40" y="30" width="240" height="70" rx="10" class="fill-surface stroke" />
+        <text x="160" y="58" text-anchor="middle" class="title">T1 · task boundary</text>
+        <text x="160" y="80" text-anchor="middle" class="label">subagent return → sdd commit</text>
+        <path d="M 280 80 Q 380 100, 480 140" class="stroke-accent" />
+      </g>
+
+      <!-- Trigger 2: stop hook (top right) -->
+      <g>
+        <rect x="820" y="30" width="240" height="70" rx="10" class="fill-surface stroke" />
+        <text x="940" y="58" text-anchor="middle" class="title">T2 · Stop hook</text>
+        <text x="940" y="80" text-anchor="middle" class="label">commit-on-stop.sh</text>
+        <path d="M 820 80 Q 720 100, 620 140" class="stroke-accent" />
+      </g>
+
+      <!-- Trigger 3: external orchestrator (bottom left) -->
+      <g>
+        <rect x="40" y="220" width="240" height="70" rx="10" class="fill-surface stroke" />
+        <text x="160" y="248" text-anchor="middle" class="title">T3 · external orchestrator</text>
+        <text x="160" y="270" text-anchor="middle" class="label">sdd-loop.sh / cron / CI</text>
+        <path d="M 280 240 Q 380 220, 480 180" class="stroke-accent" />
+      </g>
+
+      <!-- Trigger 4: user-driven (bottom right) -->
+      <g>
+        <rect x="820" y="220" width="240" height="70" rx="10" class="fill-surface stroke" />
+        <text x="940" y="248" text-anchor="middle" class="title">T4 · user-driven</text>
+        <text x="940" y="270" text-anchor="middle" class="label">/sdd-handoff manual override</text>
+        <path d="M 820 240 Q 720 220, 620 180" class="stroke-accent" />
+      </g>
+    </svg>
+
+    <div class="callout" style="margin-top:8px">
+      <strong>Invariant:</strong> after any assistant turn that mutates SDD state, on-disk state is sufficient for a fresh session with zero conversation history to make the same next move.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">11 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 12: Bounded autonomy ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Safety</p>
+  <h2>Bounded autonomy, not infallible autonomy.</h2>
+
+  <div class="content">
+    <div class="grid-2" style="gap:32px">
+      <div>
+        <h3 style="font-size:22px;margin-bottom:14px;color:var(--accent)">Hard caps (from <code class="inline">policy.yaml</code>)</h3>
+        <ul class="bullets">
+          <li><strong>Wall clock</strong> — default 240 min. <code class="inline">sdd next</code> returns <code class="inline">escalate</code> at limit.</li>
+          <li><strong>Retries per phase</strong> — default 5. Per feature, per phase.</li>
+          <li><strong>Features per run</strong> — default 10. Factory exits cleanly.</li>
+          <li><strong>Kill switch</strong> — <code class="inline">touch .sdd/state/AGENT_STOP</code> halts every tool call.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="font-size:22px;margin-bottom:14px;color:var(--accent-2)">Escalation channels</h3>
+        <ul class="bullets">
+          <li><strong>GitHub issue</strong> — <code class="inline">gh issue create</code> with dossier body, <code class="inline">sdd-escalation</code> label.</li>
+          <li><strong>Slack webhook</strong> — real-time alert with handoff link.</li>
+          <li><strong>Local file</strong> — <code class="inline">.sdd/ESCALATIONS/&lt;ts&gt;.md</code> default; zero setup.</li>
+          <li><strong>Mid-run steer</strong> — operator writes <code class="inline">STEER.md</code>; read-once-and-clear.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout warn">
+      <strong>Anti-collusion is also a safety property.</strong> When a fresh-context judge on a different model keeps returning <code class="inline">NEEDS_WORK</code>, the framework doesn't override it — it escalates.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">12 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 13: Plugin architecture ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Distribution</p>
+  <h2>A Claude Code plugin. Skills + subagents + hooks + CLI.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.1">
+<pre>sdd-plugin/
+├── bin/
+│   ├── sdd                 <span class="c"># mechanical CLI (Python)</span>
+│   └── sdd-loop.sh         <span class="c"># external orchestrator</span>
+├── skills/                 <span class="c"># 12 user-invocable slash commands</span>
+│   ├── sdd-objective/
+│   ├── sdd-spec/
+│   ├── ...
+│   └── sdd-factory/
+├── agents/                 <span class="c"># 6 specialized subagents</span>
+├── hooks/                  <span class="c"># 5 deterministic enforcement scripts</span>
+│   ├── kill-switch.sh
+│   ├── verify-gate.sh
+│   ├── track-read.sh
+│   ├── commit-on-stop.sh
+│   └── steer.sh
+├── schemas/                <span class="c"># JSON schemas: feature, verdict</span>
+├── runners/                <span class="c"># adapter configs</span>
+└── templates/              <span class="c"># init.sh per project type</span></pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:18px;justify-content:center">
+        <div class="metric"><div class="num">37</div><div class="label">plugin files</div></div>
+        <div class="metric"><div class="num">12</div><div class="label">slash commands</div></div>
+        <div class="metric"><div class="num">6</div><div class="label">subagents</div></div>
+        <div class="metric"><div class="num">5</div><div class="label">hooks</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">13 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 14: Terminal mockup ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">What it feels like</p>
+  <h2>One turn in a Claude Code session.</h2>
+
+  <div class="content" style="justify-content:center">
+    <div class="terminal">
+      <div class="chrome"><span class="r"></span><span class="y"></span><span class="g"></span><span class="title">claude · ~/projects/invoice-cloud</span></div>
+      <div class="body">
+<span class="prompt">›</span> <span class="user-input">/sdd-spec</span>
+
+<span class="out">Running</span> <span class="json">sdd next</span><span class="out">...</span>
+<span class="json">{ "action": "spawn", "subagent": "sdd-spec-author",
+  "feature": "001-magic-link-signup", "phase": "spec", "retry": 0 }</span>
+
+<span class="out">Spawning</span> <span class="spawn">sdd-spec-author</span><span class="out"> (fresh context, Read/Write/Grep/Glob)...</span>
+
+  <span class="out">▸ reading goal.md, handoff dossier</span>
+  <span class="out">▸ drafting feature.yaml: intent + non_goals + 4 assertions</span>
+  <span class="out">▸ no open clarifications · ready_for: eval-spec</span>
+
+<span class="out">Subagent returned. Validating...</span>
+<span class="out">Running</span> <span class="json">sdd hash-spec --write 001-magic-link-signup</span><span class="out">...</span> <span class="ok">✓ sha256:9a8f3b...</span>
+<span class="out">Running</span> <span class="json">sdd validate --feature 001-magic-link-signup</span><span class="out">...</span> <span class="ok">✓ valid</span>
+<span class="out">Running</span> <span class="json">sdd commit -m "[SDD-spec] 001-magic-link-signup"</span><span class="out">...</span> <span class="ok">✓ a3f1c8d</span>
+<span class="out">Running</span> <span class="json">sdd handoff</span><span class="out">...</span> <span class="ok">✓ dossier refreshed</span>
+
+<span class="ok">✓ Phase advanced: spec → eval-spec.</span>
+<span class="out">Next: run</span> <span class="user-input">/sdd-eval-spec</span><span class="out"> to bind evals to assertions.</span>
+
+<span class="prompt">›</span> <span style="opacity:0.6">_</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§2 · How it works</span>
+    <span class="slide-num">14 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 15: Section divider §3 ════════════════════════ -->
+<section class="slide divider">
+  <p class="section-num">SECTION 3</p>
+  <h2>How to use it</h2>
+  <p class="section-tagline">Install, capture an objective, drive features through the lifecycle. Resume after context death. Run autonomously.</p>
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">15 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 16: Install ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Install</p>
+  <h2>Five commands. One dependency.</h2>
+
+  <div class="content">
+<pre><span class="c"># 1. Put the plugin somewhere stable</span>
+<span class="k">git clone</span> &lt;sdd-repo&gt; ~/sdd-plugin
+
+<span class="c"># 2. Put the mechanical CLI on PATH</span>
+<span class="k">export</span> <span class="v">PATH</span>=<span class="s">"$HOME/sdd-plugin/bin:$PATH"</span>   <span class="c"># add to ~/.zshrc or ~/.bashrc</span>
+
+<span class="c"># 3. Install the one dependency</span>
+<span class="k">pip install</span> pyyaml
+
+<span class="c"># 4. Merge sdd-plugin/settings.snippet.json into ~/.claude/settings.json</span>
+<span class="c">#    (or project .claude/settings.json — recommended for SDD projects)</span>
+
+<span class="c"># 5. Verify</span>
+<span class="k">sdd</span> status
+<span class="out">→ (no .sdd/ state) — expected before /sdd-objective</span></pre>
+
+    <div class="callout">
+      <strong>Plugin contract:</strong> the <code class="inline">sdd</code> CLI is Python stdlib + PyYAML. No Node, no Docker, no service to run. The hooks read JSON from stdin (Claude Code's standard contract). Subagents are markdown files Claude Code already understands.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">16 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 17: First run ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">First run</p>
+  <h2>Capture the objective. Seed pending features.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.1">
+<pre><span class="c"># In Claude Code, inside your project:</span>
+<span class="prompt">›</span> /sdd-objective <span class="s">"Build a SaaS landing + auth + billing"</span>
+
+<span class="c"># Initializes .sdd/ skeleton:</span>
+.sdd/
+├── manifest.yaml      <span class="c"># global SSOT</span>
+├── goal.md            <span class="c"># north star</span>
+├── decisions.md       <span class="c"># append-only ADR log</span>
+├── policy.yaml        <span class="c"># caps, models, escalation</span>
+├── init.sh            <span class="c"># project smoke template</span>
+├── handoff/current.md <span class="c"># dossier for next session</span>
+├── features/          <span class="c"># per-feature dirs</span>
+├── runs/              <span class="c"># verdict + evidence per run</span>
+└── state/             <span class="c"># operator controls</span>
+
+<span class="c"># Then add features to the pending list in manifest.yaml:</span>
+<span class="v">features</span>:
+  - { <span class="v">id</span>: <span class="s">"001-magic-link-signup"</span>, <span class="v">status</span>: pending }
+  - { <span class="v">id</span>: <span class="s">"002-dashboard-shell"</span>,  <span class="v">status</span>: pending }
+  - { <span class="v">id</span>: <span class="s">"003-billing-stripe"</span>,    <span class="v">status</span>: pending }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:18px;justify-content:center">
+        <div class="card">
+          <h3>goal.md is locked</h3>
+          <p>The north star never changes mid-stream. Mid-flight scope changes require deliberate <code class="inline">/sdd-respec</code>.</p>
+        </div>
+        <div class="card warn">
+          <h3>Operator seeds features</h3>
+          <p>v0.1 keeps "objective → feature list" as a human step. Future <code class="inline">/sdd-decompose</code> will automate it.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">17 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 18: spec → eval-spec → plan ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Authoring phases</p>
+  <h2>Three commands to ready a feature for code.</h2>
+
+  <div class="content">
+    <div class="grid-3">
+      <div class="card">
+        <h3>1 · /sdd-spec</h3>
+        <p style="margin-bottom:12px"><code class="inline">sdd-spec-author</code> drafts intent + non-goals + assertions in <code class="inline">feature.yaml</code>.</p>
+        <p style="font-size:13px"><span class="chip accent">gate</span> Spec quality eval: assertions testable, no open clarifications.</p>
+      </div>
+      <div class="card">
+        <h3>2 · /sdd-eval-spec</h3>
+        <p style="margin-bottom:12px"><code class="inline">sdd-eval-author</code> binds every assertion to ≥1 eval and writes <em>default-failing</em> runner skeletons.</p>
+        <p style="font-size:13px"><span class="chip accent">gate</span> All assertions bound; skeleton files exist and fail.</p>
+      </div>
+      <div class="card">
+        <h3>3 · /sdd-plan</h3>
+        <p style="margin-bottom:12px"><code class="inline">sdd-plan-builder</code> decomposes into ordered tasks with <code class="inline">eval_ids</code> pointing at which assertions each task makes pass.</p>
+        <p style="font-size:13px"><span class="chip accent">gate</span> Plan-quality eval: full coverage, vertical slices, bounded scope.</p>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>Each phase is a fresh subagent.</strong> The spec author has never seen the code. The eval author has never seen the plan. The plan builder has the spec + evals frozen as input. Drift between phases is structurally minimized.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">18 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 19: Execute loop ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Implementation</p>
+  <h2><code class="inline">/sdd-execute</code> — one task per fresh subagent, until done.</h2>
+
+  <div class="content">
+<pre><span class="k">loop</span>:
+  <span class="v">result</span> = <span class="k">run</span> <span class="s">`sdd next`</span>
+  <span class="k">if</span> result.action != <span class="s">"spawn"</span>: <span class="k">break</span>      <span class="c"># gate not open, or all tasks done</span>
+
+  <span class="k">spawn</span> sdd-executor <span class="k">with</span>:
+    - feature_id, task_id
+    - feature.yaml path
+    - any prior NEEDS_WORK findings (from .sdd/state/STEER.md)
+
+  <span class="v">result</span> = subagent return
+  <span class="k">if</span> result.status == <span class="s">"NEEDS_WORK"</span>:
+    write findings → STEER.md
+    increment retries.execute
+    <span class="k">if</span> retries &gt;= cap: escalate <span class="k">else</span>: <span class="k">continue</span>   <span class="c"># retry same task</span>
+
+  <span class="k">if</span> result.status == <span class="s">"completed"</span>:
+    <span class="k">run</span> <span class="s">`sdd validate --feature &lt;id&gt;`</span>           <span class="c"># schema + hash check</span>
+    <span class="k">run</span> <span class="s">`sdd commit -m "[SDD-task] T-002"`</span>       <span class="c"># atomic .sdd/ commit</span>
+    <span class="k">run</span> <span class="s">`sdd handoff`</span>                            <span class="c"># refresh dossier</span>
+    <span class="k">continue</span>                                       <span class="c"># next task</span></pre>
+
+    <div class="callout warn">
+      <strong>Idempotent across sessions.</strong> If the orchestrator session dies after a successful task commit but before the next iteration, a fresh session running <code class="inline">/sdd-resume</code> will run <code class="inline">sdd next</code>, see the next pending task, and continue.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">19 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 20: Resume + factory ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Across sessions</p>
+  <h2>Two modes. Both grounded in the same on-disk state.</h2>
+
+  <div class="content">
+    <div class="grid-2" style="gap:32px">
+      <div class="card">
+        <h3>Resume after context death</h3>
+        <p style="margin-bottom:14px">Start a fresh Claude Code session in the project:</p>
+<pre style="font-size:12.5px"><span class="prompt">›</span> /sdd-resume
+
+<span class="out">Running</span> <span class="json">sdd resume</span><span class="out">...</span>
+<span class="ok">✓ init.sh OK</span>
+<span class="ok">✓ manifest integrity OK</span>
+<span class="ok">✓ steer none</span>
+
+<span class="out">Dossier loaded. NEXT_ACTION:</span>
+<span class="user-input">Spawn sdd-executor for task T-003.</span></pre>
+        <p style="margin-top:14px;font-size:14px;color:var(--text-dim)">The fresh session never reads prior conversation. It works exclusively from disk.</p>
+      </div>
+      <div class="card warn">
+        <h3>Autonomous factory mode</h3>
+        <p style="margin-bottom:14px">Run the full loop with bounded autonomy:</p>
+<pre style="font-size:12.5px"><span class="prompt">›</span> /sdd-factory
+
+<span class="c"># OR externally — most resilient:</span>
+$ ./sdd-plugin/bin/sdd-loop.sh
+
+<span class="c"># Each turn = fresh `claude -p` session.</span>
+<span class="c"># Halts on: AGENT_STOP file, cap exhaustion,</span>
+<span class="c"># escalation, or all features done.</span></pre>
+        <p style="margin-top:14px;font-size:14px;color:var(--text-dim)">Caps and escalation come from <code class="inline">policy.yaml</code>. Operator can <code class="inline">touch AGENT_STOP</code> any time.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§3 · How to use</span>
+    <span class="slide-num">20 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 21: Section divider §4 ════════════════════════ -->
+<section class="slide divider" id="saas">
+  <p class="section-num">SECTION 4 · EXAMPLE 1</p>
+  <h2>InvoiceCloud — SaaS app</h2>
+  <p class="section-tagline">Multi-tenant invoice-management SaaS. Web-only. One SDD instance. Four features, two days.</p>
+  <p style="margin-top:24px"><span class="chip illustrative">Illustrative scenario — not a real shipped product</span></p>
+  <div class="footer">
+    <span class="section-label">§4 · SaaS example</span>
+    <span class="slide-num">21 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 22: SaaS objective ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The objective</p>
+  <h2>Operator captures the goal, seeds four features.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col">
+<pre><span class="c"># goal.md</span>
+Build <span class="v">**InvoiceCloud**</span>, a multi-tenant invoicing SaaS.
+
+MVP scope:
+- Magic-link signup (no password)
+- Dashboard listing invoices for the signed-in tenant
+- Create-invoice form with line items + email-send
+- Stripe-backed payment of an invoice via public link
+
+Non-goals (v1): multi-currency, recurring invoices,
+PDF customization, mobile app.
+
+Stack: Next.js + Postgres + Stripe.</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:14px">
+        <div class="card">
+          <h3>4 features in pending</h3>
+<pre style="font-size:12px;padding:14px"><span class="v">features</span>:
+  - { id: <span class="s">"001-magic-link-signup"</span>, status: pending }
+  - { id: <span class="s">"002-dashboard-list"</span>,    status: pending }
+  - { id: <span class="s">"003-create-invoice"</span>,    status: pending }
+  - { id: <span class="s">"004-public-pay"</span>,        status: pending }</pre>
+        </div>
+        <div class="card good">
+          <h3>One SDD instance</h3>
+          <p>Single <code class="inline">.sdd/</code> at the repo root. Features ship sequentially. Factory loop is realistic for this scale.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§4 · SaaS example</span>
+    <span class="slide-num">22 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 23: SaaS feature.yaml ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Feature 001 · authored by sdd-spec-author + sdd-eval-author</p>
+  <h2>magic-link-signup · 4 assertions · 9 evals · 4 tasks</h2>
+
+  <div class="content">
+<pre><span class="v">id</span>: 001-magic-link-signup    <span class="v">spec_hash</span>: <span class="s">sha256:9a8f3b...</span>
+<span class="v">title</span>: Magic-link signup with email verification
+
+<span class="v">intent</span>: |
+  New users enter email → get a magic link → click → land signed-in
+  on /dashboard. No password. Link expires in 15 minutes.
+
+<span class="v">non_goals</span>: [no password fallback, no SSO in v1]
+
+<span class="v">assertions</span>:
+  - { <span class="v">id</span>: A1, <span class="v">statement</span>: <span class="s">"Signup form accepts valid email, shows confirmation."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }, { ux: judge }] }
+  - { <span class="v">id</span>: A2, <span class="v">statement</span>: <span class="s">"Magic link emailed in &lt;5s; contains one-time JWT."</span>,
+      <span class="v">evals</span>: [{ contract: vitest }, { journey: playwright }] }
+  - { <span class="v">id</span>: A3, <span class="v">statement</span>: <span class="s">"Click within 15min → /dashboard with session cookie."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }, { contract: vitest }] }
+  - { <span class="v">id</span>: A4, <span class="v">statement</span>: <span class="s">"Expired or replayed links → /login with generic error."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }, { semantic: judge }] }
+
+<span class="v">tasks</span>:
+  - T-001 · Email service + JWT token plumbing       · evals [A2]
+  - T-002 · Signup form + POST /api/auth/request-link · evals [A1, A2]
+  - T-003 · Callback /auth/verify + session cookie   · evals [A3]
+  - T-004 · Expiry + replay protection + error UX    · evals [A4]</pre>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§4 · SaaS example</span>
+    <span class="slide-num">23 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 24: SaaS execute + verdict ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Execute · eval-run · verify</p>
+  <h2>Four tasks across three sessions. Judge approves with one minor flag.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.2">
+<pre><span class="c"># Session 1 (Day 1 AM): /sdd-execute</span>
+T-001 ✓ a3f1c8d   <span class="c"># email service stubbed via Resend</span>
+T-002 ✓ 4b9e201   <span class="c"># signup form passes A1 ux rubric</span>
+
+<span class="c"># --- handoff dossier written; session ends ---</span>
+
+<span class="c"># Session 2 (Day 1 PM): fresh claude, /sdd-resume → /sdd-execute</span>
+T-003 ✓ 7d2a4f8   <span class="c"># callback + iron-session cookies</span>
+
+<span class="c"># Session 3 (Day 2): /sdd-execute → /sdd-eval → /sdd-verify</span>
+T-004 ✓ e5c8b91   <span class="c"># expiry + replay + UX error</span>
+
+<span class="c"># /sdd-eval — full suite</span>
+{ <span class="v">"summary"</span>: { <span class="v">"total_evals"</span>: 9, <span class="v">"passed"</span>: 8,
+              <span class="v">"flagged"</span>: 1, <span class="v">"failed"</span>: 0,
+              <span class="v">"overall"</span>: <span class="g">"PASS"</span> } }
+
+<span class="c"># /sdd-verify — sdd-judge (claude-sonnet-4-6, fresh)</span>
+{ <span class="v">"verdict"</span>: <span class="g">"PASS"</span>,
+  <span class="v">"rationale"</span>: <span class="s">"Intent fulfilled. A2 contract check..."</span>,
+  <span class="v">"findings"</span>: [<span class="s">"FLAG: A4 ux — error message reads</span>
+<span class="s">    'something went wrong'; consider 'this link has</span>
+<span class="s">    expired or been used'. Not blocking."</span>] }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:18px;justify-content:center">
+        <div class="metric"><div class="num">2</div><div class="label">days, 3 sessions</div></div>
+        <div class="metric"><div class="num">9 / 9</div><div class="label">evals run (1 flag, 0 fail)</div></div>
+        <div class="metric"><div class="num">4 / 4</div><div class="label">tasks, atomic commits</div></div>
+        <div class="metric"><div class="num">0</div><div class="label">retries needed</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§4 · SaaS example</span>
+    <span class="slide-num">24 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 25: Section divider §5 ════════════════════════ -->
+<section class="slide divider" id="flowpay">
+  <p class="section-num">SECTION 5 · EXAMPLE 2</p>
+  <h2>FlowPay — payment gateway</h2>
+  <p class="section-tagline">Merchant mobile app · backend service · admin dashboard. Three SDD instances, one shared meta-eval contract. The multi-surface case.</p>
+  <p style="margin-top:24px"><span class="chip illustrative">Illustrative scenario — not a real shipped product</span></p>
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">25 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 26: FlowPay multi-surface diagram ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The shape of the problem</p>
+  <h2>Three surfaces. Independent SDD loops. Shared eval contracts at the seams.</h2>
+
+  <div class="content" style="justify-content:center">
+    <svg viewBox="0 0 1180 420" width="100%" style="max-height:440px">
+      <!-- Surface 1: Mobile -->
+      <g>
+        <rect x="40" y="40" width="280" height="280" rx="14" class="fill-surface stroke" />
+        <text x="180" y="80" text-anchor="middle" class="title">Merchant mobile app</text>
+        <text x="180" y="105" text-anchor="middle" class="label">React Native + Expo + Maestro</text>
+        <rect x="70" y="135" width="220" height="36" rx="6" class="fill-bg stroke" />
+        <text x="180" y="158" text-anchor="middle" class="label">.sdd/ (mobile)</text>
+        <text x="180" y="200" text-anchor="middle" class="label label-accent">M-001 · pay-link card scan</text>
+        <text x="180" y="222" text-anchor="middle" class="label label-accent">M-002 · settlement timeline</text>
+        <text x="180" y="244" text-anchor="middle" class="label label-accent">M-003 · onboarding KYC</text>
+        <text x="180" y="266" text-anchor="middle" class="label label-accent">M-004 · push notifications</text>
+      </g>
+
+      <!-- Surface 2: Backend -->
+      <g>
+        <rect x="440" y="40" width="300" height="280" rx="14" class="fill-surface stroke" />
+        <text x="590" y="80" text-anchor="middle" class="title">Backend service</text>
+        <text x="590" y="105" text-anchor="middle" class="label">FastAPI + Postgres + pytest</text>
+        <rect x="470" y="135" width="240" height="36" rx="6" class="fill-bg stroke" />
+        <text x="590" y="158" text-anchor="middle" class="label">.sdd/ (backend)</text>
+        <text x="590" y="200" text-anchor="middle" class="label label-accent">B-001 · settlement webhook</text>
+        <text x="590" y="222" text-anchor="middle" class="label label-accent">B-002 · fraud-flag pipeline</text>
+        <text x="590" y="244" text-anchor="middle" class="label label-accent">B-003 · payout reconciliation</text>
+        <text x="590" y="266" text-anchor="middle" class="label label-accent">B-004 · idempotent capture API</text>
+      </g>
+
+      <!-- Surface 3: Admin -->
+      <g>
+        <rect x="860" y="40" width="280" height="280" rx="14" class="fill-surface stroke" />
+        <text x="1000" y="80" text-anchor="middle" class="title">Admin dashboard</text>
+        <text x="1000" y="105" text-anchor="middle" class="label">Next.js + Playwright</text>
+        <rect x="890" y="135" width="220" height="36" rx="6" class="fill-bg stroke" />
+        <text x="1000" y="158" text-anchor="middle" class="label">.sdd/ (admin)</text>
+        <text x="1000" y="200" text-anchor="middle" class="label label-accent">A-001 · fraud-flag review</text>
+        <text x="1000" y="222" text-anchor="middle" class="label label-accent">A-002 · merchant search</text>
+        <text x="1000" y="244" text-anchor="middle" class="label label-accent">A-003 · payout dashboard</text>
+      </g>
+
+      <!-- Meta-eval contract layer -->
+      <g>
+        <rect x="40" y="350" width="1100" height="50" rx="10" class="fill-bg stroke-accent" />
+        <text x="590" y="375" text-anchor="middle" class="title" fill="#5eead4">.sdd-meta/ · cross-surface regression evals</text>
+        <text x="590" y="392" text-anchor="middle" class="label">e.g. "M-001 + B-004 + A-001 compose end-to-end via shared contract schemas"</text>
+        <!-- Connector lines from each surface to meta -->
+        <line x1="180" y1="320" x2="180" y2="350" class="stroke-accent" />
+        <line x1="590" y1="320" x2="590" y2="350" class="stroke-accent" />
+        <line x1="1000" y1="320" x2="1000" y2="350" class="stroke-accent" />
+      </g>
+    </svg>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">26 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 27: Mobile feature ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">M-001 · merchant mobile app · Expo + Maestro</p>
+  <h2>Pay-link card scan — generate a payment link from a card scan.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.5">
+<pre><span class="v">id</span>: M-001-pay-link-card-scan
+<span class="v">title</span>: Generate payment link from camera card scan
+<span class="v">spec_hash</span>: <span class="s">sha256:c4d2f1...</span>
+
+<span class="v">intent</span>: |
+  Merchant taps "New payment" → camera opens → scans a customer's card
+  (PAN extracted client-side, NEVER sent to server). App generates a
+  signed payment link via POST /links and shows a QR + copy button.
+
+<span class="v">non_goals</span>:
+  - PAN storage anywhere (PCI scope avoidance)
+  - manual card entry as alt-flow (separate feature M-005)
+
+<span class="v">assertions</span>:
+  - { <span class="v">id</span>: M1.A1, <span class="v">statement</span>: <span class="s">"Camera permission prompt appears on first tap of New payment."</span>,
+      <span class="v">evals</span>: [{ journey: maestro, file: evals/M1.A1.flow.yaml }] }
+  - { <span class="v">id</span>: M1.A2, <span class="v">statement</span>: <span class="s">"PAN is extracted client-side and NEVER hits the network."</span>,
+      <span class="v">evals</span>: [{ contract: vitest, file: evals/M1.A2.network.test.ts },
+              { semantic: judge, rubric: evals/M1.A2.pci.md }] }
+  - { <span class="v">id</span>: M1.A3, <span class="v">statement</span>: <span class="s">"Resulting screen shows a QR + copyable URL within 2s of scan."</span>,
+      <span class="v">evals</span>: [{ journey: maestro, file: evals/M1.A3.flow.yaml },
+              { ux: judge, rubric: evals/M1.A3.ux.md }] }
+  - { <span class="v">id</span>: M1.A4, <span class="v">statement</span>: <span class="s">"Cross-surface: link is consumable by /api/links/{id}/consume (B-004)."</span>,
+      <span class="v">evals</span>: [{ regression: meta, file: ../.sdd-meta/M1-B4.consume.test.ts }] }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:14px">
+        <div class="card warn">
+          <h3>PCI guardrail in evals</h3>
+          <p>M1.A2's contract eval (<code class="inline">vitest</code>) asserts no PAN substring leaves the device, by mocking <code class="inline">fetch</code> and inspecting every outgoing body.</p>
+        </div>
+        <div class="card good">
+          <h3>Mobile-neutral runner</h3>
+          <p>Journey evals use Maestro flows. Same SDD adapter contract as Playwright. The framework doesn't care.</p>
+        </div>
+        <div class="card">
+          <h3>Cross-surface eval</h3>
+          <p>M1.A4 lives in shared <code class="inline">.sdd-meta/</code> and runs after both M-001 and B-004 are done.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">27 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 28: Backend feature ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">B-001 · backend service · FastAPI + pytest</p>
+  <h2>Settlement webhook — receive, validate, and route settlement events.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.5">
+<pre><span class="v">id</span>: B-001-settlement-webhook
+<span class="v">intent</span>: |
+  POST /webhooks/settlement receives signed events from the upstream
+  network. We verify HMAC, dedupe by event_id, persist, and emit
+  to the fraud-flag pipeline (B-002) and the admin live-feed.
+
+<span class="v">non_goals</span>: [retries on our side (network handles them), webhook UI]
+
+<span class="v">assertions</span>:
+  - { <span class="v">id</span>: B1.A1, <span class="v">statement</span>: <span class="s">"Unsigned or bad-signature posts return 401 and are NOT persisted."</span>,
+      <span class="v">evals</span>: [{ contract: pytest, file: evals/B1.A1.hmac.test.py },
+              { semantic: judge, rubric: evals/B1.A1.security.md }] }
+  - { <span class="v">id</span>: B1.A2, <span class="v">statement</span>: <span class="s">"Duplicate event_id (replay) is ignored and returns 200 idempotently."</span>,
+      <span class="v">evals</span>: [{ contract: pytest, file: evals/B1.A2.replay.test.py }] }
+  - { <span class="v">id</span>: B1.A3, <span class="v">statement</span>: <span class="s">"Valid event is persisted and fraud-flag pipeline is invoked within 200ms."</span>,
+      <span class="v">evals</span>: [{ contract: pytest, file: evals/B1.A3.flow.test.py },
+              { regression: pytest, file: evals/B1.A3.golden.test.py }] }
+  - { <span class="v">id</span>: B1.A4, <span class="v">statement</span>: <span class="s">"Schema mismatch returns 400 with a non-leaky error code."</span>,
+      <span class="v">evals</span>: [{ contract: pytest, file: evals/B1.A4.schema.test.py }] }
+
+<span class="v">tasks</span>:
+  - { id: T-001, title: <span class="s">"HMAC verify middleware"</span>,                          eval_ids: [B1.A1] }
+  - { id: T-002, title: <span class="s">"Replay table + dedupe"</span>,                           eval_ids: [B1.A2] }
+  - { id: T-003, title: <span class="s">"Event persistence + fraud-flag pipeline enqueue"</span>, eval_ids: [B1.A3] }
+  - { id: T-004, title: <span class="s">"Schema validation + error code map"</span>,             eval_ids: [B1.A4] }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:14px">
+        <div class="metric"><div class="num">4</div><div class="label">assertions · 7 evals</div></div>
+        <div class="metric"><div class="num">2</div><div class="label">semantic-tier security checks</div></div>
+        <div class="metric"><div class="num">1</div><div class="label">regression eval (golden dataset)</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">28 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 29: Admin feature ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">A-001 · admin dashboard · Next.js + Playwright</p>
+  <h2>Fraud-flag review queue — analysts triage flagged settlements.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:32px">
+      <div class="col" style="flex:1.5">
+<pre><span class="v">id</span>: A-001-fraud-flag-review
+<span class="v">intent</span>: |
+  Analysts open /admin/fraud-flags, see a queue from B-002, drill in,
+  and mark approve / hold / decline. Action is audit-logged.
+
+<span class="v">assertions</span>:
+  - { <span class="v">id</span>: A1.A1, <span class="v">statement</span>: <span class="s">"Queue: newest first, paginated, with merchant + amount + reason."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }, { ux: judge }] }
+  - { <span class="v">id</span>: A1.A2, <span class="v">statement</span>: <span class="s">"Drill-in shows full event JSON + pipeline rationale."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }] }
+  - { <span class="v">id</span>: A1.A3, <span class="v">statement</span>: <span class="s">"Actions write audit row + emit to resolution topic."</span>,
+      <span class="v">evals</span>: [{ contract: vitest }, { regression: meta }] }
+  - { <span class="v">id</span>: A1.A4, <span class="v">statement</span>: <span class="s">"Non-analyst roles get 403; URL guessing blocked at API."</span>,
+      <span class="v">evals</span>: [{ journey: playwright }, { semantic: judge }] }</pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:14px">
+        <div class="card good">
+          <h3>UX rubric for accessibility</h3>
+          <p>A1.A1's UX rubric explicitly checks WCAG AA contrast, keyboard nav for the queue table, and screen-reader-friendly action button labels.</p>
+        </div>
+        <div class="card warn">
+          <h3>Authz semantic check</h3>
+          <p>A1.A4's semantic eval has the judge inspect the diff for authorization checks at the API boundary, not just in the UI.</p>
+        </div>
+        <div class="card">
+          <h3>Audit trail = compliance trail</h3>
+          <p>A1.A3's regression eval lives in <code class="inline">.sdd-meta/</code> and asserts the audit row is consumed correctly by B-002's resolution flow.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">29 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 30: FlowPay factory outcome ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">The factory across three surfaces</p>
+  <h2>11 features. 6 days. One human escalation. Three artifacts ship together.</h2>
+
+  <div class="content">
+    <div class="row" style="gap:24px">
+      <div class="col" style="flex:1.6">
+<pre><span class="c"># Three concurrent sdd-loop.sh processes (one per surface)</span>
+<span class="c"># Each polls its .sdd/ and runs one /sdd-resume turn per iteration.</span>
+
+<span class="c"># Day 1-2:  M-001, B-001 ship · cross-surface meta-eval M1-B4 stages</span>
+<span class="c"># Day 3:    A-001 ships · B-002 stalls on retry-cap (pipeline timeout)</span>
+[ESCALATION] feature=B-002 reason=retry-cap-exhausted-on-execute
+   → opened GH issue #142 "B-002: fraud-flag pipeline timeout"
+
+<span class="c"># Operator reads issue, writes STEER.md:</span>
+<span class="c">#   "Pipeline is timing out because A1.A3 regression eval expects</span>
+<span class="c">#    sub-200ms; bump to 500ms for v0.1 — see ADR #007"</span>
+
+<span class="c"># Operator runs /sdd-respec B-002 with the relaxed budget</span>
+<span class="c"># Factory resumes</span>
+
+<span class="c"># Day 4-6: B-002, B-003, B-004, M-002, M-003, M-004, A-002, A-003 ship</span>
+<span class="c">#         .sdd-meta/ regression suite runs · 14/15 PASS, 1 FLAG</span>
+
+<span class="c"># All 11 feature-judges return PASS · 1 meta FLAG surfaced (not blocking)</span>
+<span class="c"># Operator reviews 1 flag, merges all 3 surfaces' PRs</span></pre>
+      </div>
+      <div class="col" style="display:flex;flex-direction:column;gap:12px">
+        <div class="metric"><div class="num">11</div><div class="label">features shipped</div></div>
+        <div class="metric"><div class="num">6</div><div class="label">days, 3 surfaces in parallel</div></div>
+        <div class="metric"><div class="num">1</div><div class="label">human escalation (resolved in 30 min)</div></div>
+        <div class="metric"><div class="num">15</div><div class="label">meta-evals · 1 FLAG, 0 FAIL</div></div>
+      </div>
+    </div>
+
+    <div class="callout">
+      <strong>The escalation worked as designed.</strong> A retry-cap exhausted instead of an infinite-loop. The dossier had enough context for a human to make a decision in 30 minutes. The factory resumed exactly where it stopped.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">§5 · FlowPay example</span>
+    <span class="slide-num">30 / 31</span>
+  </div>
+</section>
+
+<!-- ════════════════════════ Slide 31: Get started ════════════════════════ -->
+<section class="slide">
+  <p class="eyebrow">Closing</p>
+  <h2>v0.1 ships. v0.2 is concrete and incremental.</h2>
+
+  <div class="content">
+    <div class="grid-2" style="gap:32px">
+      <div class="card good">
+        <h3>v0.1 — what works today</h3>
+        <ul class="bullets" style="font-size:15px">
+          <li>Six-phase lifecycle, six subagents, mechanical CLI</li>
+          <li>Default-FAIL across three layers · structural anti-collusion</li>
+          <li>Layered handoff (4 triggers, all active)</li>
+          <li>Bounded autonomy with caps + escalation</li>
+          <li>Runner-agnostic eval contract (web, mobile, backend)</li>
+          <li>Plugin: 37 files, 12 skills, smoke-tested end-to-end</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h3>v0.2 — incremental adds</h3>
+        <ul class="bullets" style="font-size:15px">
+          <li><code class="inline">/sdd-decompose</code> — objective → feature list</li>
+          <li>Parallel feature slices (worktree-based, Variant C)</li>
+          <li>Cross-surface meta-eval orchestration (formalized)</li>
+          <li>Hard token caps when Claude Code exposes usage</li>
+          <li>Automated CLI test suite</li>
+          <li>Reference adapter parsers for Maestro / Playwright / Vitest</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="callout" style="margin-top:8px">
+      <strong>Get started:</strong> <code class="inline">git clone &lt;sdd-repo&gt;</code> · add to PATH · merge hook snippet · <code class="inline">/sdd-objective "your goal"</code>. Full quickstart in <code class="inline">README.md</code>. The full design trail (4 advisor passes, 3 architectural variants) is in <code class="inline">reasoning/</code>.
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="section-label">Closing</span>
+    <span class="slide-num">31 / 31</span>
+  </div>
+</section>
+
+</body>
+</html>

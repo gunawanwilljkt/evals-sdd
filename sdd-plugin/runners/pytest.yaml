@@ -1,0 +1,9 @@
+# Runner adapter for pytest (unit + contract evals for Python).
+name: pytest
+language: python
+cmd: ".venv/bin/python -m pytest {file} --json-report --json-report-file=.sdd/runs/{feature_id}/{run_id}/pytest.json"
+verdict_parser_kind: builtin-pytest
+evidence_dir: ".sdd/runs/{feature_id}/{run_id}/evidence/pytest"
+artifact_globs:
+  - ".sdd/runs/{feature_id}/{run_id}/pytest.json"
+timeout_seconds: 60

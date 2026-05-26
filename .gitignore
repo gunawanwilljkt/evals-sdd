@@ -1,0 +1,45 @@
+# ─── Python ───
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ─── OS ───
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── IDE / editor ───
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.cursor/
+
+# ─── Node (in case any project uses it) ───
+node_modules/
+
+# ─── SDD runtime state (only for projects USING this framework) ───
+# These are intentionally NOT ignored at the framework repo level — the
+# template artifacts under examples/ are committed. If you adopt SDD in
+# your own project, add these to YOUR .gitignore:
+#   .sdd/state/.evidence-reads
+#   .sdd/state/AGENT_STOP
+#   .sdd/state/STEER.md
+#   .sdd/handoff/archive/
+
+# ─── Claude Code local config (per-machine) ───
+.claude/launch.json
+.claude/settings.local.json
+
+# ─── Misc ───
+*.log
+*.tmp
+.env
+.env.local

@@ -1,0 +1,781 @@
+#!/usr/bin/env python3
+"""
+sdd — mechanical dispatcher for the SDD framework.
+
+The CLI is the *deterministic* layer. It reads on-disk state and computes the
+next action. It never makes creative decisions. Subagents (spawned by the
+Claude Code orchestrator) do the creative work.
+
+Subcommands:
+    sdd next         Compute and print next subagent + dossier slice
+    sdd validate     Validate last subagent output against schema + invariants
+    sdd commit       Atomically update manifest + refresh handoff dossier + git commit
+    sdd handoff      Materialize handoff dossier (used by Stop hook + manually)
+    sdd resume       Fresh-session entry: run init.sh, read handoff, print NEXT_ACTION
+    sdd hash-spec    Compute canonical spec hash for a feature
+    sdd status       Print compact state summary
+    sdd objective    Create .sdd/ skeleton, register a goal
+
+No external dependencies; stdlib only.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Minimal YAML I/O (we use JSON-in-YAML-syntax to avoid PyYAML dep)
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _import_yaml():
+    try:
+        import yaml  # noqa
+        return yaml
+    except ImportError:
+        sys.stderr.write(
+            "sdd: requires PyYAML. Install with `pip install pyyaml` or `pipx install pyyaml`.\n"
+        )
+        sys.exit(2)
+
+yaml = _import_yaml()
+
+
+def load_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+def save_yaml_atomic(path: Path, data: dict) -> None:
+    """Write YAML atomically: temp file + rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w") as f:
+        yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
+    os.replace(tmp, path)
+
+
+def load_json(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Paths
+# ──────────────────────────────────────────────────────────────────────────────
+
+SDD_ROOT = Path(".sdd")
+MANIFEST = SDD_ROOT / "manifest.yaml"
+GOAL = SDD_ROOT / "goal.md"
+DECISIONS = SDD_ROOT / "decisions.md"
+POLICY = SDD_ROOT / "policy.yaml"
+HANDOFF = SDD_ROOT / "handoff" / "current.md"
+HANDOFF_ARCHIVE = SDD_ROOT / "handoff" / "archive"
+FEATURES = SDD_ROOT / "features"
+RUNS = SDD_ROOT / "runs"
+STATE = SDD_ROOT / "state"
+INIT_SCRIPT = SDD_ROOT / "init.sh"
+
+PHASES = ["spec", "eval-spec", "plan", "execute", "eval-run", "verify", "done"]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Hash canonicalization (the load-bearing function)
+# ──────────────────────────────────────────────────────────────────────────────
+
+# Fields excluded from spec hash — these are NOT part of "spec"
+NON_SPEC_FIELDS = {"spec_hash", "tasks", "latest_run", "retries", "phase",
+                   "status", "created_at"}
+
+
+def canonicalize_spec(feature: dict) -> bytes:
+    """Produce a deterministic byte string for the spec content of a feature."""
+    spec_only = {k: v for k, v in feature.items() if k not in NON_SPEC_FIELDS}
+    return json.dumps(spec_only, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def compute_spec_hash(feature: dict) -> str:
+    return "sha256:" + hashlib.sha256(canonicalize_spec(feature)).hexdigest()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Default policy (when policy.yaml missing)
+# ──────────────────────────────────────────────────────────────────────────────
+
+DEFAULT_POLICY = {
+    "caps": {
+        "wall_clock_minutes": 240,
+        "retries_per_phase": 5,
+        "total_tokens_soft": 500_000,
+        "features_per_run": 10,
+    },
+    "models": {
+        "builder": "claude-opus-4-7",
+        "judge": "claude-sonnet-4-6",
+        "spec_author": "claude-opus-4-7",
+    },
+    "escalation": {
+        "channel": "local-file",  # github-issue | slack-webhook | local-file
+    },
+    "triggers": {
+        "enable_stop_hook": True,
+        "enable_external_orchestrator": False,
+    },
+}
+
+
+def load_policy() -> dict:
+    if POLICY.exists():
+        return {**DEFAULT_POLICY, **load_yaml(POLICY)}
+    return DEFAULT_POLICY
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Gate predicate — pure function over disk state. The heart of "eval-as-gate."
+# ──────────────────────────────────────────────────────────────────────────────
+
+def gate_open(feature: dict, target_phase: str) -> tuple[bool, str]:
+    """
+    Returns (is_open, reason). The CLI uses this to decide phase transitions.
+    Subagents NEVER call this directly; they only know whether their own work
+    was accepted.
+    """
+    current = feature.get("phase", "spec")
+
+    # Validate retry caps
+    retries = feature.get("retries", {})
+    policy = load_policy()
+    cap = policy["caps"]["retries_per_phase"]
+    if retries.get(current, 0) >= cap:
+        return False, f"retry-cap-exhausted-on-{current}"
+
+    # Spec hash must be valid (matches canonical hash)
+    stored = feature.get("spec_hash")
+    if stored:
+        computed = compute_spec_hash(feature)
+        if stored != computed:
+            return False, "spec-hash-drift"
+
+    # Gate-specific predicates
+    if target_phase == "eval-spec":
+        # spec → eval-spec: spec must have assertions, no open clarifications
+        assertions = feature.get("assertions", [])
+        if not assertions:
+            return False, "no-assertions-in-spec"
+        for a in assertions:
+            if "[NEEDS CLARIFICATION]" in str(a.get("statement", "")):
+                return False, "open-clarifications-remaining"
+        return True, "spec-quality-passed"
+
+    if target_phase == "plan":
+        # eval-spec → plan: every assertion has ≥1 eval
+        for a in feature.get("assertions", []):
+            if not a.get("evals"):
+                return False, f"assertion-{a['id']}-has-no-evals"
+        return True, "all-assertions-bound"
+
+    if target_phase == "execute":
+        # plan → execute: tasks exist, every task has eval_ids
+        tasks = feature.get("tasks", [])
+        if not tasks:
+            return False, "no-tasks-planned"
+        return True, "plan-ready"
+
+    if target_phase == "eval-run":
+        # execute → eval-run: all tasks completed
+        tasks = feature.get("tasks", [])
+        pending = [t for t in tasks if t.get("status") != "completed"]
+        if pending:
+            return False, f"pending-tasks-{[t['id'] for t in pending]}"
+        return True, "all-tasks-done"
+
+    if target_phase == "verify":
+        # eval-run → verify: latest verdict file exists with overall PASS/FLAG
+        run_path = feature.get("latest_run")
+        if not run_path:
+            return False, "no-run-recorded"
+        verdict_file = Path(run_path) / "latest.json"
+        if not verdict_file.exists():
+            return False, "verdict-file-missing"
+        verdict = load_json(verdict_file)
+        overall = verdict.get("summary", {}).get("overall", "FAIL")
+        if overall not in ("PASS", "FLAG-ONLY"):
+            return False, f"verdict-overall-{overall}"
+        return True, "verdict-passed"
+
+    if target_phase == "done":
+        # verify → done: judge verdict was PASS (stored in manifest)
+        if feature.get("status") == "done":
+            return True, "already-done"
+        return False, "awaiting-judge"
+
+    return False, f"unknown-target-phase-{target_phase}"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Wall-clock cap check
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _hours_since(iso: str) -> float:
+    try:
+        t = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return (datetime.now(timezone.utc) - t).total_seconds() / 3600.0
+    except Exception:
+        return 0.0
+
+
+def wall_clock_exhausted(manifest: dict) -> bool:
+    start = manifest.get("run_started_at")
+    if not start:
+        return False
+    policy = load_policy()
+    cap_min = policy["caps"]["wall_clock_minutes"]
+    started = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    elapsed = (datetime.now(timezone.utc) - started).total_seconds() / 60.0
+    return elapsed > cap_min
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# State-machine: compute next action
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_next(args, _depth: int = 0) -> int:
+    # Recursion bound — corruption guard
+    if _depth > 3:
+        print(json.dumps({"action": "error", "reason": "next-recursion-exceeded; manifest may be corrupt"}))
+        return 1
+
+    manifest = load_yaml(MANIFEST)
+    if not manifest:
+        print(json.dumps({"action": "no-state", "hint": "run /sdd-objective first"}))
+        return 0
+
+    # Kill-switch
+    if (STATE / "AGENT_STOP").exists():
+        print(json.dumps({"action": "halted", "reason": "AGENT_STOP file present"}))
+        return 0
+
+    # Wall-clock cap
+    if wall_clock_exhausted(manifest):
+        print(json.dumps({"action": "escalate", "reason": "wall-clock cap exhausted"}))
+        return 0
+
+    current_feature_id = manifest.get("current_feature")
+
+    # If no active feature, find next pending
+    if not current_feature_id:
+        pending = [f for f in manifest.get("features", [])
+                   if f.get("status") == "pending"]
+        if not pending:
+            print(json.dumps({"action": "done", "reason": "no pending features"}))
+            return 0
+        current_feature_id = pending[0]["id"]
+        manifest["current_feature"] = current_feature_id
+        manifest["current_phase"] = "spec"
+        # Mark the feature as in_progress in the manifest list
+        for f in manifest.get("features", []):
+            if f["id"] == current_feature_id and f.get("status") == "pending":
+                f["status"] = "in_progress"
+                break
+        save_yaml_atomic(MANIFEST, manifest)
+
+    feature_path = FEATURES / current_feature_id / "feature.yaml"
+    feature = load_yaml(feature_path)
+    if not feature:
+        # First time on this feature; bootstrap
+        feature = {
+            "id": current_feature_id,
+            "title": next((f["title"] for f in manifest["features"]
+                          if f["id"] == current_feature_id), ""),
+            "status": "in_progress",
+            "phase": "spec",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "retries": {p: 0 for p in PHASES},
+        }
+        save_yaml_atomic(feature_path, feature)
+
+    current_phase = feature.get("phase", "spec")
+
+    # Determine next subagent
+    subagent_map = {
+        "spec":      ("sdd-spec-author",    None),
+        "eval-spec": ("sdd-eval-author",    "eval-spec"),
+        "plan":      ("sdd-plan-builder",   "plan"),
+        "execute":   ("sdd-executor",       "execute"),
+        "eval-run":  ("sdd-eval-runner",    "eval-run"),
+        "verify":    ("sdd-judge",          "verify"),
+    }
+
+    if current_phase == "done":
+        # Mark feature done; advance to next
+        feature["status"] = "done"
+        save_yaml_atomic(feature_path, feature)
+        for f in manifest["features"]:
+            if f["id"] == current_feature_id:
+                f["status"] = "done"
+        manifest["current_feature"] = None
+        manifest["current_phase"] = None
+        save_yaml_atomic(MANIFEST, manifest)
+        # Recurse to find next pending feature
+        return cmd_next(args, _depth + 1)
+
+    subagent, gate_check = subagent_map.get(current_phase, (None, None))
+    if not subagent:
+        print(json.dumps({"action": "error", "reason": f"unknown-phase-{current_phase}"}))
+        return 1
+
+    # Check that the gate INTO this phase is open
+    if gate_check:
+        is_open, reason = gate_open(feature, current_phase)
+        if not is_open:
+            print(json.dumps({
+                "action": "gate-blocked",
+                "phase": current_phase,
+                "reason": reason,
+                "feature": current_feature_id,
+            }))
+            return 0
+
+    print(json.dumps({
+        "action": "spawn",
+        "subagent": subagent,
+        "feature": current_feature_id,
+        "phase": current_phase,
+        "feature_yaml": str(feature_path),
+        "dossier": str(HANDOFF),
+        "retry": feature.get("retries", {}).get(current_phase, 0),
+    }, indent=2))
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Validate subagent output
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_validate(args) -> int:
+    feature_id = args.feature
+    feature_path = FEATURES / feature_id / "feature.yaml"
+    if not feature_path.exists():
+        print(json.dumps({"valid": False, "reason": "feature.yaml-missing"}))
+        return 1
+
+    try:
+        feature = load_yaml(feature_path)
+    except Exception as e:
+        print(json.dumps({"valid": False, "reason": f"parse-error: {e}"}))
+        return 1
+
+    # Required fields
+    for field in ("id", "title", "phase"):
+        if field not in feature:
+            print(json.dumps({"valid": False, "reason": f"missing-field-{field}"}))
+            return 1
+
+    # Hash check
+    stored = feature.get("spec_hash")
+    if stored:
+        computed = compute_spec_hash(feature)
+        if stored != computed:
+            print(json.dumps({
+                "valid": False,
+                "reason": "spec-hash-drift",
+                "stored": stored,
+                "computed": computed,
+            }))
+            return 1
+
+    print(json.dumps({"valid": True}))
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Commit: update manifest, refresh handoff, git commit
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_commit(args) -> int:
+    manifest = load_yaml(MANIFEST)
+    if not manifest:
+        print("no manifest")
+        return 1
+
+    # Refresh handoff
+    refresh_handoff(manifest)
+
+    # Git add + commit
+    try:
+        subprocess.run(["git", "add", ".sdd/"], check=True, capture_output=True)
+        msg = args.message or f"[SDD] {manifest.get('current_phase', 'tick')} {manifest.get('current_feature', '')}"
+        subprocess.run(
+            ["git", "commit", "-m", msg],
+            check=True,
+            capture_output=True,
+        )
+        print(json.dumps({"committed": True, "message": msg}))
+    except subprocess.CalledProcessError as e:
+        # Allow no-op commits (nothing staged)
+        stderr = e.stderr.decode() if e.stderr else ""
+        if "nothing to commit" in stderr or "no changes added" in stderr:
+            print(json.dumps({"committed": False, "reason": "no-changes"}))
+            return 0
+        print(json.dumps({"committed": False, "reason": stderr.strip()}))
+        return 1
+
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Handoff dossier materialization
+# ──────────────────────────────────────────────────────────────────────────────
+
+def refresh_handoff(manifest: dict) -> None:
+    HANDOFF.parent.mkdir(parents=True, exist_ok=True)
+    HANDOFF_ARCHIVE.mkdir(parents=True, exist_ok=True)
+
+    # Archive previous
+    if HANDOFF.exists():
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M%S")
+        shutil.copy(HANDOFF, HANDOFF_ARCHIVE / f"{stamp}.md")
+
+    goal_text = ""
+    if GOAL.exists():
+        goal_text = GOAL.read_text().strip()
+
+    current_feature_id = manifest.get("current_feature")
+    feature = {}
+    if current_feature_id:
+        fp = FEATURES / current_feature_id / "feature.yaml"
+        if fp.exists():
+            feature = load_yaml(fp)
+
+    # Last verdict
+    last_verdict = "(no verdict yet)"
+    run_path = feature.get("latest_run")
+    if run_path and Path(run_path, "latest.json").exists():
+        v = load_json(Path(run_path) / "latest.json")
+        overall = v.get("summary", {}).get("overall", "?")
+        last_verdict = f"{overall} — {v.get('feature_id', '')} @ {v.get('run_id', '')}"
+
+    # Compose dossier
+    completed = [t["id"] for t in feature.get("tasks", []) if t.get("status") == "completed"]
+    pending = [t["id"] for t in feature.get("tasks", []) if t.get("status") == "pending"]
+    blocked = [t["id"] for t in feature.get("tasks", []) if t.get("status") == "blocked"]
+
+    next_action = manifest.get("next_action", "(run `sdd next`)")
+
+    policy = load_policy()
+    cap_min = policy["caps"]["wall_clock_minutes"]
+    elapsed_min = 0
+    start = manifest.get("run_started_at")
+    if start:
+        started = datetime.fromisoformat(start.replace("Z", "+00:00"))
+        elapsed_min = int((datetime.now(timezone.utc) - started).total_seconds() / 60)
+
+    dossier = f"""# SDD Handoff @ {datetime.now(timezone.utc).isoformat()}
+
+## GOAL
+{goal_text or "(goal.md missing)"}
+
+## CURRENT_PHASE
+{manifest.get('current_phase', '(none)')} on {current_feature_id or '(no feature)'}
+
+## ACTIVE_FEATURE
+**{feature.get('id', '(none)')}** — {feature.get('title', '')}
+- spec_hash: {feature.get('spec_hash', '(not yet computed)')}
+- completed: {', '.join(completed) or '(none)'}
+- pending: {', '.join(pending) or '(none)'}
+- blocked: {', '.join(blocked) or '(none)'}
+
+## LAST_VERDICT
+{last_verdict}
+
+## NEXT_ACTION
+{next_action}
+
+## OPEN_QUESTIONS
+{manifest.get('open_questions', '(none)')}
+
+## DECISIONS_LOG_DELTA
+{manifest.get('decisions_delta', '(none since last handoff)')}
+
+## POLICY_STATE
+- Wall clock: {elapsed_min}min / {cap_min}min ({'OK' if elapsed_min < cap_min else 'EXHAUSTED'})
+- Builder model: {policy['models']['builder']}
+- Judge model: {policy['models']['judge']}
+- Escalation: {policy['escalation']['channel']}
+"""
+
+    HANDOFF.write_text(dossier)
+
+
+def cmd_handoff(args) -> int:
+    manifest = load_yaml(MANIFEST)
+    if not manifest:
+        # Bootstrap minimal handoff if nothing exists
+        if args.safe:
+            HANDOFF.parent.mkdir(parents=True, exist_ok=True)
+            HANDOFF.write_text(
+                f"# SDD Handoff @ {datetime.now(timezone.utc).isoformat()}\n\n"
+                f"## STATE\nNo .sdd/ state found. Run /sdd-objective to start.\n"
+            )
+            print("safe handoff written")
+            return 0
+        print("no manifest")
+        return 1
+
+    refresh_handoff(manifest)
+    print(f"handoff written to {HANDOFF}")
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Resume: fresh-session entry
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_resume(args) -> int:
+    # 0. Reset wall-clock if --reset-clock or if last resume was >1h ago
+    manifest = load_yaml(MANIFEST)
+    if manifest:
+        last = manifest.get("last_handoff_at")
+        if args.reset_clock or (last and _hours_since(last) > 1):
+            manifest["run_started_at"] = datetime.now(timezone.utc).isoformat()
+            save_yaml_atomic(MANIFEST, manifest)
+
+    # 1. Verify init.sh exists and passes
+    if not INIT_SCRIPT.exists():
+        print(json.dumps({
+            "ok": False,
+            "reason": "init.sh-missing",
+            "hint": "copy one from sdd-plugin/templates/",
+        }))
+        return 1
+
+    if not args.skip_init:
+        try:
+            r = subprocess.run(
+                ["bash", str(INIT_SCRIPT)],
+                capture_output=True,
+                timeout=120,
+            )
+            if r.returncode != 0:
+                print(json.dumps({
+                    "ok": False,
+                    "reason": "init.sh-failed",
+                    "stdout": r.stdout.decode()[-500:],
+                    "stderr": r.stderr.decode()[-500:],
+                }))
+                return 1
+        except subprocess.TimeoutExpired:
+            print(json.dumps({"ok": False, "reason": "init.sh-timeout"}))
+            return 1
+
+    # 2. AGENT_STOP check
+    if (STATE / "AGENT_STOP").exists():
+        print(json.dumps({"ok": False, "reason": "AGENT_STOP-present"}))
+        return 0
+
+    # 3. STEER.md check (read-once-and-clear)
+    steer_msg = ""
+    steer_path = STATE / "STEER.md"
+    if steer_path.exists():
+        steer_msg = steer_path.read_text()
+        steer_path.unlink()
+
+    # 4. Load handoff dossier
+    if not HANDOFF.exists():
+        print(json.dumps({
+            "ok": True,
+            "next": "run /sdd-objective to start",
+            "steer": steer_msg or None,
+        }))
+        return 0
+
+    dossier = HANDOFF.read_text()
+
+    # 5. Validate manifest integrity
+    manifest = load_yaml(MANIFEST)
+    if manifest.get("current_feature"):
+        fp = FEATURES / manifest["current_feature"] / "feature.yaml"
+        if fp.exists():
+            feature = load_yaml(fp)
+            stored = feature.get("spec_hash")
+            if stored:
+                computed = compute_spec_hash(feature)
+                if stored != computed:
+                    print(json.dumps({
+                        "ok": False,
+                        "reason": "spec-hash-drift",
+                        "feature": manifest["current_feature"],
+                        "hint": "run /sdd-respec to deliberately re-freeze, or revert",
+                    }))
+                    return 1
+
+    print(json.dumps({
+        "ok": True,
+        "dossier_path": str(HANDOFF),
+        "steer": steer_msg or None,
+        "next_action": manifest.get("next_action", "run /sdd-status then /sdd-execute"),
+    }, indent=2))
+    # Also print the dossier itself so the LLM orchestrator has it
+    print("\n" + "=" * 60 + "\n")
+    print(dossier)
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# hash-spec
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_hash_spec(args) -> int:
+    fp = FEATURES / args.feature / "feature.yaml"
+    if not fp.exists():
+        print(f"no such feature: {args.feature}")
+        return 1
+    feature = load_yaml(fp)
+    h = compute_spec_hash(feature)
+    if args.write:
+        feature["spec_hash"] = h
+        save_yaml_atomic(fp, feature)
+    print(h)
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# status
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_status(args) -> int:
+    manifest = load_yaml(MANIFEST)
+    if not manifest:
+        print("(no .sdd/ state)")
+        return 0
+
+    print(f"goal: {manifest.get('goal', '(none)')}")
+    print(f"current: {manifest.get('current_feature', '(none)')} @ {manifest.get('current_phase', '(none)')}")
+    print(f"next: {manifest.get('next_action', '(run sdd next)')}")
+    print("\nfeatures:")
+    for f in manifest.get("features", []):
+        print(f"  - {f['id']:30s} {f.get('status', '?'):12s} {f.get('phase', '')}")
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# objective: bootstrap .sdd/
+# ──────────────────────────────────────────────────────────────────────────────
+
+def cmd_objective(args) -> int:
+    SDD_ROOT.mkdir(exist_ok=True)
+    STATE.mkdir(exist_ok=True)
+    HANDOFF.parent.mkdir(exist_ok=True)
+    FEATURES.mkdir(exist_ok=True)
+    RUNS.mkdir(exist_ok=True)
+
+    # goal.md (don't overwrite if exists)
+    if not GOAL.exists():
+        GOAL.write_text(f"# Goal\n\n{args.text}\n")
+
+    # decisions.md
+    if not DECISIONS.exists():
+        DECISIONS.write_text(f"# Decisions Log\n\n_{datetime.now(timezone.utc).isoformat()}_: Initialized SDD with goal.\n")
+
+    # policy.yaml (don't overwrite)
+    if not POLICY.exists():
+        save_yaml_atomic(POLICY, DEFAULT_POLICY)
+
+    # manifest.yaml
+    manifest = load_yaml(MANIFEST) or {
+        "sdd_version": "0.1",
+        "goal": args.text,
+        "run_started_at": datetime.now(timezone.utc).isoformat(),
+        "current_feature": None,
+        "current_phase": None,
+        "next_action": "Run /sdd-spec to begin authoring the first feature.",
+        "features": [],
+        "models": DEFAULT_POLICY["models"],
+    }
+    save_yaml_atomic(MANIFEST, manifest)
+
+    # init.sh template (don't overwrite)
+    if not INIT_SCRIPT.exists():
+        INIT_SCRIPT.write_text(
+            "#!/usr/bin/env bash\n"
+            "# SDD init script — customize for your project.\n"
+            "# Required:\n"
+            "#   1. Verify dev dependencies (or install).\n"
+            "#   2. Start required services (or assert running).\n"
+            "#   3. Run a 30s e2e smoke against at least one completed feature.\n"
+            "#   4. Exit 0 only on success.\n"
+            "set -euo pipefail\n"
+            "echo \"sdd: init.sh placeholder — customize before /sdd-resume relies on it\"\n"
+            "exit 0\n"
+        )
+        os.chmod(INIT_SCRIPT, 0o755)
+
+    refresh_handoff(manifest)
+
+    print(json.dumps({
+        "initialized": True,
+        "root": str(SDD_ROOT),
+        "next": "Run /sdd-spec to author the first feature, OR edit manifest.yaml to add features to the pending list.",
+    }, indent=2))
+    return 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# CLI plumbing
+# ──────────────────────────────────────────────────────────────────────────────
+
+def main() -> int:
+    p = argparse.ArgumentParser(prog="sdd", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s_next = sub.add_parser("next", help="compute next subagent + dossier")
+    s_next.set_defaults(func=cmd_next)
+
+    s_val = sub.add_parser("validate", help="validate subagent output")
+    s_val.add_argument("--feature", required=True)
+    s_val.set_defaults(func=cmd_validate)
+
+    s_com = sub.add_parser("commit", help="atomic commit + handoff refresh")
+    s_com.add_argument("-m", "--message", default=None)
+    s_com.set_defaults(func=cmd_commit)
+
+    s_ho = sub.add_parser("handoff", help="materialize handoff dossier")
+    s_ho.add_argument("--safe", action="store_true",
+                      help="write minimal dossier even if state missing")
+    s_ho.set_defaults(func=cmd_handoff)
+
+    s_res = sub.add_parser("resume", help="fresh-session entry")
+    s_res.add_argument("--skip-init", action="store_true")
+    s_res.add_argument("--reset-clock", action="store_true",
+                       help="reset wall-clock cap timer to now")
+    s_res.set_defaults(func=cmd_resume)
+
+    s_hs = sub.add_parser("hash-spec", help="compute canonical spec hash")
+    s_hs.add_argument("feature")
+    s_hs.add_argument("--write", action="store_true", help="write hash back to feature.yaml")
+    s_hs.set_defaults(func=cmd_hash_spec)
+
+    s_st = sub.add_parser("status", help="compact state summary")
+    s_st.set_defaults(func=cmd_status)
+
+    s_ob = sub.add_parser("objective", help="bootstrap .sdd/ with a goal")
+    s_ob.add_argument("text", help="goal text")
+    s_ob.set_defaults(func=cmd_objective)
+
+    args = p.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
